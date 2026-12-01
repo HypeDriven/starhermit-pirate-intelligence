@@ -10,3 +10,4 @@ reference/
 
 .starhermit/
 models/*.gguf
+tools/crew-voice/target/
