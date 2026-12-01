@@ -12,7 +12,7 @@
     "metadataSource": "manual",
     "createdAt": "2026-10-28T10:06:59.596865+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-11-28T15:46:42.95023+00:00",
+    "coverArtUpdatedAt": "2026-12-01T22:49:28.715956+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,16 +22,16 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-11-28T15:46:42.926526+00:00",
+      "deployedAt": "2026-12-01T22:49:28.68683+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.53.0",
+      "engineVersion": "1.55.0",
       "deployWarning": null
     },
     "description": "Six questionable souls. One small ship. Your orders.\n\nYou are the captain of a patched-up sloop on the Quarrelsome Sea. Set a standing directive (make your fortune, hunt raiders, play it safe) and your crew decide how to get there. Every sailor has a role, a temper and habits of their own, and they learn from the orders you give them.\n\n- Chart a course between ports, islands and wrecks, trade spice, resupply and refit your hull.\n- Send two of the crew ashore by longboat for timber, buried treasure or salvage, and manage the ship short-handed while they are gone.\n- Take on contracts, bring rival ships within range and trade broadsides.\n- Keep the chain of command: off-role orders need an officer's warrant and real danger.\n\nPlay local practice straight away, or sign in to create a persistent shared sea and invite other captains to join it with a room code.",
     "releaseNotesUpdatedAt": "2026-11-06T13:38:34.835863+00:00",
     "serverRuntime": "script",
     "bannerArtSource": "manifest",
-    "bannerArtUpdatedAt": "2026-11-28T15:46:42.95023+00:00",
+    "bannerArtUpdatedAt": "2026-12-01T22:49:28.715956+00:00",
     "tags": [
       "Pirates",
       "Simulation",
@@ -42,18 +42,18 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-11-28T15:46:43.253Z",
-  "sourceCommit": "a0e92af4ce014628cd7491210533243f555f73fa",
-  "bytesReceived": 18179293,
-  "archiveSha256": "d67ae98f5d434c3c35607aa52bb444755073f96b3d09070de73e660c95b72cb4",
+  "publishedAt": "2026-12-01T22:49:28.823Z",
+  "sourceCommit": "abae36c042b00e4dd49f08ff3d12c7f3b1dda291",
+  "bytesReceived": 18181064,
+  "archiveSha256": "8843ae8f3a106094bb4fc812a726b1859fe2ed906175562b309deb12303b57b6",
   "result": {
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 18179293,
+    "bytesReceived": 18181064,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.53.0",
+    "engineVersion": "1.55.0",
     "deployWarning": null
   },
   "remoteObjects": {
