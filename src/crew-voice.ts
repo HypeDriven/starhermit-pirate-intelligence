@@ -1,9 +1,8 @@
-import { files, runtime } from 'starhermit:engine';
 import { context, createClip, play } from 'starhermit:audio';
 import type { AudioClip, Sound } from 'starhermit:audio';
 import { worker } from 'starhermit:script';
 import type { Worker } from 'starhermit:script';
-import { CHIMERA_PATH, CREW_SAMPLE_RATE, ChimeraSpeech } from './chimera-speech.js';
+import { CREW_SAMPLE_RATE } from './chimera-speech.js';
 import type { VoiceParameters } from './chimera-speech.js';
 
 // Each profile mixes vocal-tract anatomy and changes pitch, delivery and glottal character.
@@ -33,15 +32,12 @@ function entryKey(entry:Entry){
 }
 
 export class CrewVoice {
- private synth:ChimeraSpeech|null=null;
- private nativeWorker:Worker|null=null;
- private nativeLine:Utterance|null=null;
+ private voiceWorker:Worker|null=null;
+ private workerLine:Utterance|null=null;
  private sequence=0;
- private loading=false;
  private failed=false;
  private pending:Utterance|null=null;
  private banter:Utterance[]=[];
- private rendering:{ samples:Float32Array; offset:number; line:Utterance }|null=null;
  private playing:Sound|null=null;
  private playingLine:Utterance|null=null;
  private clip:AudioClip|null=null;
@@ -81,13 +77,11 @@ export class CrewVoice {
  }
 
  private stopPlayback(){
-  this.rendering=null;
-  this.synth?.clear();
-  this.nativeLine=null;
+  this.workerLine=null;
   this.sequence++;
-  if(this.nativeWorker){
-   void this.nativeWorker.terminate();
-   this.nativeWorker=null;
+  if(this.voiceWorker){
+   void this.voiceWorker.terminate();
+   this.voiceWorker=null;
   }
   this.playing=null;
   this.playingLine=null;
@@ -98,7 +92,7 @@ export class CrewVoice {
  observe(ship:Ship,initial:boolean,banterQuiet:boolean){
   if(!banterQuiet){
    this.banter=[];
-   if(this.playingLine?.banter||this.rendering?.line.banter||this.nativeLine?.banter)this.stopPlayback();
+   if(this.playingLine?.banter||this.workerLine?.banter)this.stopPlayback();
   }
   const previous=this.previous;
   this.previous=ship.log.slice();
@@ -151,36 +145,23 @@ export class CrewVoice {
   this.pending={id,text:PROFILES[id].sample,manual:true};
  }
 
- private async load(){
-  this.loading=true;
-  try{
-   await files.fetch(CHIMERA_PATH);
-   this.synth=await ChimeraSpeech.load(files.readBytes(CHIMERA_PATH));
-  }catch(error){
-   this.synth=null;
-   this.fail(error);
-  }finally{
-   this.loading=false;
-  }
- }
-
- private startNative(line:Utterance,parameters:VoiceParameters){
-  if(!this.nativeWorker){
+ private startWorker(line:Utterance,parameters:VoiceParameters){
+  if(!this.voiceWorker){
    const thread=worker('src/crew-voice-worker.ts',{type:'module'});
-   this.nativeWorker=thread;
+   this.voiceWorker=thread;
    thread.on('error',error=>this.fail(error));
    thread.on('message',({sequence,samples,more})=>{
-    if(sequence!==this.sequence||!this.nativeLine)return;
+    if(sequence!==this.sequence||!this.workerLine)return;
     if(more){thread.post({sequence});return;}
-    const ready=this.nativeLine;
-    this.nativeLine=null;
+    const ready=this.workerLine;
+    this.workerLine=null;
     try{
      if(samples&&context.state==='running')this.playLine(samples,ready);
     }catch(error){this.fail(error);}
    });
   }
-  this.nativeLine=line;
-  this.nativeWorker.post({sequence:++this.sequence,text:line.text,parameters});
+  this.workerLine=line;
+  this.voiceWorker.post({sequence:++this.sequence,text:line.text,parameters});
  }
 
  private fail(error:unknown){
@@ -215,42 +196,14 @@ export class CrewVoice {
  }
 
  tick(){
-  if(!this.enabled||this.gain===0||this.failed||context.state!=='running')return;
-  if(this.playing||this.nativeLine||(!this.rendering&&!this.pending&&!this.banter.length))return;
-
-  try{
-   const start=performance.now();
-   const line=this.pending||this.banter[0];
-   if(!this.rendering&&line){
-    if(!line.manual&&start<this.nextAt)return;
-    const voice=PROFILES[line.id];
-    const parameters:VoiceParameters=[voice.body[0],voice.body[1],voice.pitch,voice.rate,voice.roughness,voice.breath];
-    const web=runtime()==='web';
-    if(web&&!this.synth){
-     if(!this.loading)void this.load();
-     return;
-    }
-    if(line.banter)this.banter.shift();
-    else this.pending=null;
-    if(!web){
-     this.startNative(line,parameters);
-     return;
-    }
-    const samples=this.synth?.begin(line.text,parameters);
-    if(!samples)return;
-    this.rendering={samples,offset:0,line};
-   }
-
-   const job=this.rendering;
-   const synth=this.synth;
-   if(!job||!synth)return;
-   do{
-    job.offset=synth.render(job.samples,job.offset);
-   }while(job.offset<job.samples.length&&performance.now()-start<2);
-   if(job.offset<job.samples.length)return;
-   this.rendering=null;
-   synth.clear();
-   this.playLine(job.samples,job.line);
-  }catch(error){this.fail(error);}
+  if(!this.enabled||this.gain===0||this.failed||context.state!=='running'||this.playing||this.workerLine)return;
+  const line=this.pending||this.banter[0];
+  if(!line||!line.manual&&performance.now()<this.nextAt)return;
+  const voice=PROFILES[line.id];
+  const parameters:VoiceParameters=[voice.body[0],voice.body[1],voice.pitch,voice.rate,voice.roughness,voice.breath];
+  if(line.banter)this.banter.shift();
+  else this.pending=null;
+  try{this.startWorker(line,parameters);}
+  catch(error){this.fail(error);}
  }
 }

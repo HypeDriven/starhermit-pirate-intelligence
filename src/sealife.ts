@@ -13,8 +13,8 @@ type Dolphin={g:any,phase:number,x:number,z:number,heading:number,lane:number};
 type Pod={members:Dolphin[],cx:number,cz:number,r:number,speed:number,offset:number,x:number,z:number,heading:number,riding:any};
 const whales:Whale[]=[],pods:Pod[]=[],leapers:any[]=[],splashes:any[]=[];
 
-function whaleModel(){
- const g=new Group(),dark='#344651',belly='#b9c2c2';
+function whaleModel(dark='#344651',belly='#b9c2c2'){
+ const g=new Group();
  const body=sphere(g,0,0,0,1,dark);body.scale.set(2.1,1.7,7);const under=sphere(g,0,-.55,.8,1,belly);under.scale.set(1.8,1.1,5.4);
  sphere(g,0,.2,5.2,1,dark).scale.set(1.5,1.2,2.4);for(let k=0;k<6;k++)box(g,0,-1.05,2+k*.7,1.2-k*.12,.06,.1,'#8e9a9c');
  for(const s of [-1,1]){const fin=sphere(g,s*2.4,-.6,2.6,1,dark);fin.scale.set(2.2,.18,.7);fin.rotation.y=s*.5;fin.rotation.z=s*.35;sphere(g,s*1.25,.35,4.4,.13,'#11181c');}
@@ -23,6 +23,19 @@ function whaleModel(){
  const tail=new Group();tail.position.set(0,0,-6.2);g.add(tail);sphere(tail,0,0,-1.6,1,dark).scale.set(.9,.8,2.4);
  for(const s of [-1,1]){const f=sphere(tail,s*1.5,0,-3.8,1,dark);f.scale.set(1.9,.16,.85);f.rotation.y=-s*.35;const w=sphere(tail,s*1.5,-.05,-3.8,1,'#d7dbd6');w.scale.set(1.6,.14,.6);w.rotation.y=-s*.35;}
  g.scale.set(1.15,1.15,1.15);g.rotation.order='YXZ';return {g,tail};
+}
+let undertow:ReturnType<typeof whaleModel>|null=null;
+export function animateUndertow(beast:any,pose:any,time:number){
+ if(!undertow&&beast){
+  undertow=whaleModel('#213e37','#718f75');undertow.g.scale.set(3,3,3);scene.add(undertow.g);
+  for(const side of [-1,1])sphere(undertow.g,side*1.42,.45,4.6,.21,'#dcad51');
+ }
+ if(!undertow)return;
+ undertow.g.visible=!!beast&&!beast.dived;
+ if(!beast)return;
+ undertow.g.position.set(pose.x*METRES,SEA+Math.sin(time*3)*.7,pose.z*METRES);
+ undertow.g.rotation.y=pose.heading;
+ undertow.tail.rotation.x=Math.sin(time*(beast.ai==='charging'?7:2))*.34;
 }
 function dolphinModel(){
  const g=new Group(),grey='#6b8592';

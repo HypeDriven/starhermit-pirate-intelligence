@@ -2,6 +2,14 @@
 
 A pirate captain simulation with six named crew, persistent shared seas, direct orders, learned task preferences and constrained model decisions.
 
+## Voyages and ship combat
+
+StarHermit 1.62.0 runs the native and browser entries. Auto uses the engine's graphics recommendations and timing, and Custom exposes individual render settings. The browser also benefits from the engine's threaded voice worker.
+
+Captains can take a weakened raider or peer ship with two healthy sailors, defend a boarded ship by breaking range or reaching harbour, and sail a prize back to port for fitting or sale. A brig, runner and gunship trade off hull strength, hold, speed, handling and gun stations. Tallow's stew uses provisions for a short boarding and gunnery bonus. Squalls reduce gun and grapple range and push ships under way.
+
+The Condemned Cargo contract links a delivery, an ambush and a wreck salvage. Saltwick, Gallows Reach and Brasshaven offer separate faction contracts and regard. The Drowned Fleet appears on the shared sea clock, and Old Undertow circles, charges and dives before yielding an ivory trophy. Newly listed seas retain salvageable player and raider wrecks and catch up market replenishment after an empty interval. Crew, ship and combat clocks retain the platform's pause behaviour.
+
 The default individual brain runs SmolLM2 135M entirely on the browser CPU. Share model weights and one inference lane across characters while keeping prompts, memories and preferences individual. Low system load is the default: target 10% of one core with short work slices, deliberate idle gaps and automatic suspension while hidden. Expose Low load, Balanced, Faster and Paused in the brain UI and remember the selection locally. These are inference pacing targets, not exact CPU caps.
 
 Download and verify model weights once, cache them when browser storage allows, and show loading/thinking status. The default needs no localhost service, Python, API key or companion account. External OpenAI-compatible models remain an optional companion workflow. Built-in instincts keep the ship playable while a model loads, thinks, fails or is paused.

@@ -17,7 +17,7 @@ let offset=0;
   offset=0;
  }
  if(samples){
-  // Native StarHermit interprets WASM. Renew the worker's fuel between batches.
+  // Renew the worker's fuel between batches on both engines.
   for(let block=0;block<4&&offset<samples.length;block++)offset=speech.render(samples,offset);
   if(offset<samples.length){
    postMessage({sequence:data.sequence,more:true});

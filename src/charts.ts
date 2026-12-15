@@ -17,7 +17,7 @@ export function seaChart(w:number,h:number,sc:number,mobile:boolean,state:any,pl
  // Chart graticule and rhumb lines are clipped to the usable plot.
  for(let i=-2;i<=2;i++){const d=i*20*k;draw.line(cx-span/2,cy+d,cx+span/2,cy+d,'#92b49d19',1);draw.line(cx+d,cy-span/2,cx+d,cy+span/2,'#92b49d19',1);}
  for(let i=0;i<8;i++){const a=i*Math.PI/4;draw.line(cx,cy,cx+Math.sin(a)*span*.56,cy+Math.cos(a)*span*.56,'#c1ba8620',1);}
- const own=poses[state.myShip.id]||state.myShip,here=point(own),dest=places.find(p=>p.id===state.myShip.destination)||state.raiders.concat(state.ships).find((p:any)=>'ship:'+p.id===state.myShip.destination);
+ const own=poses[state.myShip.id]||state.myShip,here=point(own),dest=places.find(p=>p.id===state.myShip.destination)||state.raiders.concat(state.ships).find((p:any)=>'ship:'+p.id===state.myShip.destination)||(state.wrecks||[]).find((p:any)=>'wreck:'+p.id===state.myShip.destination);
  if(dest){const to=point(dest);for(let i=0;i<15;i+=2){const a=i/15,b=(i+1)/15;draw.line(here.x+(to.x-here.x)*a,here.y+(to.y-here.y)*a,here.x+(to.x-here.x)*b,here.y+(to.y-here.y)*b,gold,1.5*sc);}}
  for(let i=0;i<places.length;i++){
   const p=places[i],at=point(p),r=(narrow?7:11)*sc;
@@ -28,7 +28,8 @@ export function seaChart(w:number,h:number,sc:number,mobile:boolean,state:any,pl
   if(!narrow||selected===p.id)draw.text(__displayText(p.name),at.x,at.y+r+7*sc,__l10nDrawOptions({size:(narrow?9:10)*sc,color:selected===p.id?gold:ink,align:'center'}));
   ui.area({x:at.x-14*sc,y:at.y-14*sc,width:28*sc,height:28*sc},()=>{const hit=ui.widget(__displayText(p.name+' chart marker'),{role:'button',size:{width:28,height:28},draw:()=>{}});if(hit.activated)onSelect(p.id);});
  }
- for(const ship of state.ships.concat(state.raiders)){if(ship.hull<=0)continue;const pose=poses[ship.id]||ship,at=point(pose);triangle(at.x,at.y,(ship.id===state.myShip.id?7:5)*sc,pose.heading||0,ship.id===state.myShip.id?gold:ship.npc?'#df927a':'#b1d7cc');}
+ for(const ship of state.ships.concat(state.raiders)){if(ship.hull<=0||ship.dived)continue;const pose=poses[ship.id]||ship,at=point(pose);triangle(at.x,at.y,(ship.id===state.myShip.id?7:5)*sc,pose.heading||0,ship.id===state.myShip.id?gold:ship.special==='beast'?'#b6c87e':ship.special==='ghost'?'#b29ae6':ship.npc?'#df927a':'#b1d7cc');}
+ for(const wreck of state.wrecks||[]){const at=point(wreck);draw.line(at.x-3*sc,at.y-2*sc,at.x+3*sc,at.y+2*sc,'#cfaf79',2*sc);}
  draw.text(__displayText('N'),cx,top-6*sc,__l10nDrawOptions({size:10*sc,color:gold,align:'center'}));draw.line(x+15*sc,bottom-4*sc,x+15*sc+10*k,bottom-4*sc,ink,2*sc);if(!narrow)draw.text(__displayText('100 m'),x+15*sc,bottom-18*sc,__l10nDrawOptions({size:9*sc,color:ink}));
  const destination=places.find(p=>p.id===selected)!;
  ui.area({x:x+12*sc,y:y+height-42*sc,width:width-24*sc,height:38*sc},()=>ui.row('Chart destination',()=>{ui.label(__displayText(destination.name),{size:narrow?11:13,color:gold});ui.spacer();if(ui.style(__l10nStyle('gold')).button(__displayText('Sail here')))onSail(destination.id);},{width:width/sc-24,align:'center',spacing:6}));

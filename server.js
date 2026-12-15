@@ -23,7 +23,23 @@ var FITTINGS = {
  guns:{name:'Brass gun sights',cost:180,max:3},hold:{name:'Cargo racks',cost:120,max:3},
  berths:{name:'Decent hammocks',cost:100,max:3},pump:{name:'Bilge pump',cost:150,max:3}
 };
+var HULLS = {
+ brig:{name:'Brig',hull:100,hold:50,speed:1,turn:1,guns:2,power:1,price:0,note:'Balanced hull with two gun posts.'},
+ runner:{name:'Runner',hull:80,hold:40,speed:1.25,turn:1.2,guns:1,power:.85,price:225,note:'Fast and nimble, with one gun post and less cargo space.'},
+ gunship:{name:'Gunship',hull:135,hold:65,speed:.82,turn:.75,guns:3,power:1.18,price:325,note:'Reinforced hull and three gun posts, with slower handling.'}
+};
+var FACTIONS = {
+ saltwick:{name:'Saltwick Factors',good:'cloth',count:10,title:'Canvas for the Factors',reward:185},
+ gallows:{name:'Gallows Apothecaries',good:'medicine',count:5,title:'A Physic for the Reach',reward:230},
+ brasshaven:{name:'Brasshaven Foundry',good:'spice',count:10,title:'Spice for the Furnace',reward:200}
+};
+var VOYAGE_STAGES=[
+ 'Deliver 5 spice to Gallows Reach.',
+ 'Defeat the Condemned Cargo ambusher south of Gallows Reach.',
+ 'Send a salvage party to the Crooked Wreck and bring it home.'
+];
 var BOOK = {
+ condemned:{id:'condemned',title:'The Condemned Cargo',desc:VOYAGE_STAGES[0],reward:430},
  courier:{id:'courier',title:'A Very Discreet Delivery',desc:'Deliver 5 spice to Gallows Reach.',reward:180},
  timber:{id:'timber',title:'Wood You Kindly',desc:'Gather a stock of 50 timber.',reward:110},
  hunter:{id:'hunter',title:'Red Sky, Red Wake',desc:'Sink one hostile ship.',reward:220},
@@ -34,6 +50,10 @@ var BOOK = {
  veteran:{id:'veteran',title:'A Reputation for Trouble',desc:'Defeat three raiders after accepting.',reward:420},
  daily:{id:'daily',title:'A Fresh Barrel of Trouble',desc:'Port job: bring 5 spice to the other port. One job per sea day.',reward:100}
 };
+Object.keys(FACTIONS).forEach(function(port){
+ var f=FACTIONS[port],id='faction-'+port;
+ BOOK[id]={id:id,title:f.title,desc:'Deliver '+f.count+' '+GOODS[f.good].name.toLowerCase()+' to '+place(port).name+'.',reward:f.reward,port:port};
+});
 function migrate(w){
  if(!w.markets)w.markets={saltwick:{spice:60,cloth:25,medicine:30},gallows:{spice:25,cloth:60,medicine:15}};
  PLACES.filter(function(p){return p.kind==='port';}).forEach(function(p){if(!w.markets[p.id])w.markets[p.id]={spice:40,cloth:40,medicine:25};});
@@ -49,17 +69,22 @@ function migrate(w){
   if(!s.stats)s.stats={trades:0,expeditions:0,rescues:0};if(!s.stats.captures)s.stats.captures=0;if(!s.controlMode)s.controlMode='course';if(!s.rigDamage)s.rigDamage=0;
   if(!s.lastBrain)s.lastBrain={};if(!s.missionsDone)s.missionsDone=[];
   if(!s.dailyDone)s.dailyDone=[];
+  if(!s.hullType)s.hullType='brig';
+  if(!s.prizes)s.prizes=[];
+  if(!s.factionRegard)s.factionRegard={};
+  if(!s.trophies)s.trophies=[];
+  if(!s.mealUntil)s.mealUntil=0;
   s.crew.forEach(function(c){if(!c.contextPreferences)c.contextPreferences={};if(!c.injury)c.injury=0;if(!c.preferred)c.preferred='auto';if(!c.orderRevision)c.orderRevision=0;if(c.trust===undefined)c.trust=50;if(!c.bonds)c.bonds={};if(!c.stories)c.stories=[];if(!c.reason)c.reason='Following the standing directive.';});
  });
 }
-function holdSize(s){return 50+(s.upgrades.hold||0)*15;}
+function holdSize(s){return HULLS[s.hullType].hold+(s.upgrades.hold||0)*15;}
 function usedHold(s){return s.cargo+s.goods.cloth+s.goods.medicine;}
-function portPrice(w,p,good){var base=GOODS[good][p.id],stock=w.markets[p.id][good];var shift=Math.floor(w.time/240)>0?(stock<15?3:stock>65?-2:0):0;return {buy:Math.max(2,base[0]+shift),sell:Math.max(1,Math.min(base[0]-3,base[1]+shift))};}
+function portPrice(w,p,good){var base=GOODS[good][p.id],stock=w.markets[p.id][good];var shift=Math.floor(marketTime(w)/240)>0?(stock<15?3:stock>65?-2:0):0;return {buy:Math.max(2,base[0]+shift),sell:Math.max(1,Math.min(base[0]-3,base[1]+shift))};}
 function stationCount(s,task,except){return s.crew.filter(function(c){return c.id!==except&&!c.away&&c.task===task;}).length;}
 function crewEffect(c){return (1-c.fatigue/250)*(1-c.injury/200)*(.9+c.trust/500);}
 function taskEffect(s,task){var party=s.crew.filter(function(c){return !c.away&&c.task===task;});if(!party.length)return 0;var base=party.reduce(function(sum,c){return sum+crewEffect(c);},0)/party.length;return base*(party.length>1&&(party[0].bonds[party[1].id]||50)>=65?1.05:1);}
-function capacity(task){return {helm:1,cook:1,lookout:2,guns:2,repair:2,forage:2,rest:6}[task]||0;}
-function available(w,s,c){var tasks=emergency(w,s)?TASKS:c.ordinary;return tasks.filter(function(t){return t===c.task||stationCount(s,t,c.id)<capacity(t);});}
+function capacity(s,task){return {helm:1,cook:1,lookout:2,guns:HULLS[s.hullType].guns,repair:2,forage:2,rest:6}[task]||0;}
+function available(w,s,c){var tasks=emergency(w,s)?TASKS:c.ordinary;return tasks.filter(function(t){return t===c.task||stationCount(s,t,c.id)<capacity(s,t);});}
 function contextKey(w,s){return s.directive+':'+(emergency(w,s)?'danger':'calm');}
 function learn(w,s,c,task,amount){var key=contextKey(w,s);if(!c.contextPreferences[key])c.contextPreferences[key]={};c.contextPreferences[key][task]=clamp((c.contextPreferences[key][task]||0)+amount,-3,6);}
 function reason(w,s,c,task){
@@ -116,6 +141,7 @@ function bondParty(s,party,amount,text){party.forEach(function(c){party.forEach(
 function finishAway(w,s,random){
  var a=s.away,party=s.crew.filter(function(c){return a.crewIds.indexOf(c.id)>=0;}),trained=party.some(function(c){return c.role===encounter(a).skill;}),risk=a.choice==='risk',success=!risk||random<(a.successChance===undefined?(trained?.88:.62):a.successChance);
  s.away=null;party.forEach(function(c){c.away=false;c.fatigue=clamp(c.fatigue+8,0,100);cxp(c,18);});
+ if(a.job==='salvage'&&a.place==='wreck'&&s.mission?.id==='condemned'&&s.mission.stage===2)s.mission.salvaged=true;
  if(a.job==='timber'){var wood=25+(risk&&success?20:0);s.timber+=wood;log(s,w.time,'Peg',wood+' timber aboard. '+(risk?'That grove had opinions.':'Driftwood never argues.'),'reward');}
  else if(a.job==='treasure'){var gold=risk?(success?200:35):75;s.gold+=gold;s.completed.push('treasure');log(s,w.time,'Brisk',gold+' gold recovered. '+(risk?'The cave kept its dignity.':'A dry pair of boots is its own treasure.'),'reward');}
  else if(a.job==='forage'){var food=risk&&success?55:30;s.food=Math.min(100,s.food+food);s.morale=clamp(s.morale+(risk&&success?8:3),0,100);log(s,w.time,'Tallow',risk&&success?'Roast boar tonight. Nobody ask how Brisk caught it.':'Fruit, crabs and one very offended parrot. Provisions up.','reward');}
@@ -212,7 +238,7 @@ function speak(task){return {helm:'Aye! Pointy end toward the profit.',lookout:'
 function choose(w,s,c,counts){
  var best='rest',score=-999,habits=c.contextPreferences[contextKey(w,s)]||{};
  for(var i=0;i<c.ordinary.length;i++){
-  var t=c.ordinary[i];if(counts&&(counts[t]||0)>=capacity(t))continue;
+  var t=c.ordinary[i];if(counts&&(counts[t]||0)>=capacity(s,t))continue;
   var v=t==='rest'?(c.fatigue>=s.standing.restAt?12:0)+(c.trust<35?2:0):1;
   if(t==='helm'&&(s.destination||s.controlMode==='manual'))v+=9;
   if(t==='lookout')v+=s.directive==='explore'?5:1;
@@ -228,10 +254,24 @@ function choose(w,s,c,counts){
  return best;
 }
 function windKnots(w){return Math.round(12+3*Math.sin(w.time/90)+(w.weather!=='Fair winds'?8:0));}
-function view(w,id){var own=w.ships[id];if(own){own.inHarbour=harbourSafe(own);own.emergency=emergency(w,own);}return {type:'state',schema:1,featureVersion:2,crewDialogue:true,banterQuiet:!!own&&banterQuiet(w,own,own.emergency),time:w.time,day:Math.floor(w.time/240)+1,weather:w.weather,wind:Math.sin(w.time/240),windKnots:windKnots(w),places:PLACES,jobs:JOBS,shoals:shoals(w.time),ships:Object.keys(w.ships).map(function(k){var s=w.ships[k];return {id:s.id,name:s.name,ownerName:s.ownerName,x:s.x,z:s.z,hull:s.hull,maxHull:s.maxHull,heading:s.heading,level:s.level,anchored:s.anchored,fire:s.fire||0,leak:s.leak||0,lastShot:s.lastShot,lastTarget:s.lastTarget||'',vx:s.vx||0,vz:s.vz||0,look:lookOf(s)};}),raiders:w.raiders,shots:w.shots,fx:w.fx,loot:w.loot,myShip:own||null,goods:GOODS,fittings:FITTINGS,workshop:{kinds:MOD_KINDS,palette:MOD_PALETTE,emblems:MOD_EMBLEMS},contracts:BOOK,markets:w.markets,prices:PLACES.filter(function(p){return p.kind==='port';}).map(function(p){var prices={};Object.keys(GOODS).forEach(function(g){prices[g]=portPrice(w,p,g);});return {id:p.id,goods:prices};})};}
+function view(w,id){var own=w.ships[id];if(own){own.inHarbour=harbourSafe(own);own.emergency=emergency(w,own);}return {type:'state',schema:1,featureVersion:3,hulls:HULLS,factions:FACTIONS,seaEvent:w.seaEvent||null,wrecks:w.wrecks,oceanKeepsTime:!!w.oceanKeepsTime,crewDialogue:true,banterQuiet:!!own&&banterQuiet(w,own,own.emergency),time:w.time,day:Math.floor(w.time/240)+1,weather:w.weather,wind:Math.sin(w.time/240),windKnots:windKnots(w),places:PLACES,jobs:JOBS,shoals:shoals(w.time),ships:Object.keys(w.ships).map(function(k){var s=w.ships[k];return {id:s.id,name:s.name,ownerName:s.ownerName,x:s.x,z:s.z,hull:s.hull,maxHull:s.maxHull,heading:s.heading,level:s.level,hullType:s.hullType,anchored:s.anchored,fire:s.fire||0,leak:s.leak||0,lastShot:s.lastShot,lastTarget:s.lastTarget||'',vx:s.vx||0,vz:s.vz||0,look:lookOf(s)};}),raiders:w.raiders.filter(function(e){return !e.ambushOwner||e.ambushOwner===id;}),shots:w.shots,fx:w.fx,loot:w.loot,myShip:own||null,goods:GOODS,fittings:FITTINGS,workshop:{kinds:MOD_KINDS,palette:MOD_PALETTE,emblems:MOD_EMBLEMS},contracts:BOOK,markets:w.markets,prices:PLACES.filter(function(p){return p.kind==='port';}).map(function(p){var prices={};Object.keys(GOODS).forEach(function(g){prices[g]=portPrice(w,p,g);});return {id:p.id,goods:prices};})};}
 function result(ctx,w){var b=[];for(var i=0;i<ctx.players.length;i++)b.push({to:[ctx.players[i].id],data:view(w,ctx.players[i].id)});var keys=Object.keys(w.ships);for(var j=0;j<keys.length;j++){var s=w.ships[keys[j]];if(s.delegate&&ctx.players.some(function(p){return p.id===s.delegate;}))b.push({to:[s.delegate],data:{type:'brain_context',ownerId:s.id,time:w.time,ship:s,emergency:emergency(w,s),nearbyEnemies:w.raiders.filter(function(r){return r.hull>0&&distance(s,r)<17;}).map(function(r){return {name:r.name,hull:r.hull};})}});}return {ok:true,sessionState:w,broadcast:b};}
 function near(s,kind){var best=null,d=999;for(var i=0;i<PLACES.length;i++){var p=PLACES[i],n=distance(s,p);if((!kind||p.kind===kind)&&n<d){d=n;best=p;}}return d<7?best:null;}
-function mission(w,s){var m=s.mission;if(!m)return;var port=near(s,'port'),done=
+function cargoCount(s,good){return good==='spice'?s.cargo:s.goods[good];}
+function takeCargo(s,good,count){if(good==='spice')s.cargo-=count;else s.goods[good]-=count;}
+function voyageStage(m,stage){m.stage=stage;m.objective=VOYAGE_STAGES[stage];}
+function mission(w,s){
+ var m=s.mission;if(!m)return;
+ var port=near(s,'port'),faction=FACTIONS[BOOK[m.id]?.port];
+ if(m.id==='condemned'&&m.stage===0&&s.anchored&&port?.id==='gallows'&&s.cargo>=5){
+  s.cargo-=5;voyageStage(m,1);
+  m.ambusher='ambush:'+s.id;
+  specialRaider(w,m.ambusher,'The Condemned Cargo',25,-32,85,'ambush').ambushOwner=s.id;
+  log(s,w.time,'Contract','Delivery paid in bad news: an ambusher waits south of Gallows Reach.','travel');
+ }
+ var done=
+ (m.id==='condemned'&&m.stage===2&&m.salvaged)||
+ (faction&&s.anchored&&port?.id===m.destination&&cargoCount(s,faction.good)>=faction.count)||
  (m.id==='timber'&&s.timber>=50)||(m.id==='hunter'&&s.kills>m.start)||(m.id==='veteran'&&s.kills>=m.start+3)||
  (m.id==='courier'&&s.anchored&&port&&port.id==='gallows'&&s.cargo>=5)||
  (m.id==='treasure'&&s.completed.indexOf('treasure')>=0)||(m.id==='survey'&&s.visited.length>=PLACES.length)||
@@ -239,22 +279,94 @@ function mission(w,s){var m=s.mission;if(!m)return;var port=near(s,'port'),done=
  (m.id==='cloth'&&s.anchored&&port&&port.id==='saltwick'&&s.goods.cloth>=10)||
  (m.id==='daily'&&s.anchored&&port&&port.id===m.destination&&s.cargo>=5);
  if(done){if(m.id==='courier'||m.id==='daily')s.cargo-=5;if(m.id==='relief')s.goods.medicine-=5;if(m.id==='cloth')s.goods.cloth-=10;
+ if(faction){takeCargo(s,faction.good,faction.count);s.factionRegard[port.id]=(s.factionRegard[port.id]||0)+20;}
  s.gold+=m.reward;xp(s,70);s.reputation+=15;
  if(m.id==='daily'){s.dailyDone.push(m.day);if(s.dailyDone.length>32)s.dailyDone.shift();}else s.missionsDone.push(m.id);
  log(s,w.time,'Contract',m.title+' complete! +'+m.reward+' gold.','reward');s.mission=null;}}
-function finishBoarding(w,s,random){
- var b=s.boarding,e=w.raiders.filter(function(e){return e.id===b.target;})[0],party=s.crew.filter(function(c){return b.crewIds.indexOf(c.id)>=0;});
- s.boarding=null;party.forEach(function(c){c.away=false;c.fatigue=clamp(c.fatigue+15,0,100);});
- if(!e||e.hull<=0){log(s,w.time,'Brisk','Boarders recalled. That prize is already gone.');return;}
- e.boardedBy='';var success=random<b.chance;
- if(success){e.hull=0;e.respawn=w.time+120;s.gold+=200;s.timber+=15;s.ammo+=8;s.kills++;s.stats.captures++;s.reputation+=20;xp(s,100);bondParty(s,party,8,'Took '+e.name+' together.');log(s,w.time,'Brisk','Prize taken! 200 gold, timber and shot recovered.','reward');}
- else{party.forEach(function(c){c.injury=clamp(c.injury+20,0,100);});bondParty(s,party,2,'Survived the boarding of '+e.name+'.');log(s,w.time,'Brisk','Boarders repelled. Everyone made it back, somewhat bruised.','danger');}
+function gale(w){return w.weather!=='Fair winds';}
+function boardingRange(w){return gale(w)?4:7;}
+function gunneryRange(w){return gale(w)?11:17;}
+function boardError(w,s,e){
+ if(!e||e.id===s.id||e.hull<=0)return 'No target afloat.';
+ if(e.special==='beast')return 'You cannot grapple a sea beast.';
+ if(harbourSafe(s)||harbourSafe(e))return 'Harbour guns protect anchored ships. Leave port before boarding.';
+ if(distance(s,e)>boardingRange(w))return gale(w)?'The squall breaks the approach. Close within 40 m to grapple.':'Close within 70 m to board.';
+ if(e.hull>e.maxHull*.45)return 'Weaken the target to 45% hull before boarding.';
+ return null;
 }
-function recoverShip(w,s){
- if(s.boarding){var target=w.raiders.filter(function(e){return e.id===s.boarding.target;})[0];if(target&&target.boardedBy===s.id)target.boardedBy='';}
+function releaseBoarders(s,e){
+ var b=s.boarding,party=s.crew.filter(function(c){return b.crewIds.indexOf(c.id)>=0;});
+ s.boarding=null;
+ if(e?.boardedBy===s.id)e.boardedBy='';
+ party.forEach(function(c){c.away=false;c.fatigue=clamp(c.fatigue+15,0,100);});
+ return party;
+}
+function finishBoarding(w,s,random){
+ var b=s.boarding,e=combatant(w,b.target),party=releaseBoarders(s,e);
+ // Additional damage, a retreat into harbour or a squall can end the approach.
+ var error=boardError(w,s,e);
+ if(error){log(s,w.time,'Brisk','Boarders recalled. '+error,'combat');return;}
+ if(random>=b.chance){
+  party.forEach(function(c){c.injury=clamp(c.injury+20,0,100);});
+  bondParty(s,party,2,'Survived the boarding of '+e.name+'.');
+  log(s,w.time,'Brisk','Boarders repelled. Everyone made it back, somewhat bruised.','danger');
+  if(!e.npc)log(e,w.time,'Brisk','Our crew repelled the boarders.','combat');
+  return;
+ }
+ var gold=e.npc?200:Math.min(200,Math.floor(e.gold*.25));
+ if(e.npc){e.hull=0;e.respawn=w.time+120;resolveSpecial(w,s,e);}
+ else{e.gold-=gold;recoverShip(w,e,true);}
+ s.gold+=gold;s.timber+=15;s.ammo+=8;s.kills++;s.stats.captures++;s.reputation+=20;xp(s,100);
+ bondParty(s,party,8,'Took '+e.name+' together.');
+ if(s.prizes.length<6){
+  var type=e.hullType||(e.temper==='runner'?'runner':e.temper==='gunner'?'gunship':'brig');
+  s.prizes.push({id:++w.fxSeq,name:e.name,type:type,ready:false,price:Math.round(HULLS[type].hull*1.7)});
+  log(s,w.time,'Brisk',e.name+' is yours. Take command now or bring the prize to port.','reward');
+ }
+ log(s,w.time,'Brisk','Prize taken! '+gold+' gold, timber and shot recovered.','reward');
+}
+function recoverShip(w,s,boarded){
+ if(s.boarding){var target=combatant(w,s.boarding.target);if(target?.boardedBy===s.id)target.boardedBy='';}
  s.crew.forEach(function(c){if(c.away)c.injury=clamp(c.injury+10,0,100);c.away=false;});
- s.away=null;s.boarding=null;s.gold=Math.floor(s.gold*.75);s.hull=s.maxHull*.65;s.fire=0;s.leak=0;s.rigDamage=0;s.x=-24;s.z=8;s.anchored=true;s.destination=null;s.steerThrottle=0;s.steerTurn=0;s.steerUntil=w.time;
- log(s,w.time,'Harbourmaster','Crew recovered and towed home. Lost 25% gold. Try floating next time.','combat');
+ s.away=null;s.boarding=null;s.boardedBy='';if(!boarded)s.gold=Math.floor(s.gold*.75);s.hull=s.maxHull*.65;s.fire=0;s.leak=0;s.rigDamage=0;s.x=-24;s.z=8;s.anchored=true;s.destination=null;s.steerThrottle=0;s.steerTurn=0;s.steerUntil=w.time;
+ log(s,w.time,'Harbourmaster',boarded?'Boarders took the prize. Your crew salvaged your original hull and towed it home.':'Crew recovered and towed home. Lost 25% gold. Try floating next time.','combat');
+}
+function selectHull(w,s,type,repair){
+ var change=HULLS[type].hull-HULLS[s.hullType].hull;
+ s.hullType=type;s.maxHull+=change;
+ s.hull=repair?s.maxHull:clamp(s.hull+change,1,s.maxHull);
+ var guns=gunCrew(s);
+ guns.slice(HULLS[type].guns).forEach(function(c){c.task='rest';c.manualUntil=0;s.lastBrain[c.id]=-999;});
+ coordinate(w,s);
+}
+function shipwright(w,s,m){
+ var atPort=harbourSafe(s),type=m.hullType,prize=s.prizes.find(function(p){return p.id===m.prize;});
+ if(s.boarding||s.away||s.boardedBy)return 'Bring all hands aboard before changing hulls.';
+ if(m.action==='commission'){
+  if(!atPort)return 'Commission hulls at a port.';
+  if(!own(HULLS,type)||type===s.hullType)return 'Choose a different hull.';
+  var price=HULLS[type].price||150;
+  if(s.gold<price)return 'Not enough gold to commission that hull.';
+  if(usedHold(s)>HULLS[type].hold+s.upgrades.hold*15)return 'Sell cargo before moving into the smaller hold.';
+  s.gold-=price;selectHull(w,s,type,true);s.prizes.forEach(function(p){p.inUse=false;});return null;
+ }
+ if(!prize)return 'No prize by that name is on your register.';
+ if(m.action==='sell'){
+  if(!atPort)return 'Anchor at port to sell a prize.';
+  if(prize.inUse)return 'Change hulls before selling your active prize.';
+  s.gold+=prize.price;s.prizes.splice(s.prizes.indexOf(prize),1);return null;
+ }
+ if(m.action==='take'){
+  if(prize.inUse)return 'You are already sailing that prize.';
+  if(!atPort&&prize.ready)return 'Return to port to take this prize out again.';
+  if(usedHold(s)>HULLS[prize.type].hold+s.upgrades.hold*15)return 'There is too much cargo for this prize.';
+  selectHull(w,s,prize.type,atPort);
+  if(!atPort)s.hull=Math.min(s.hull,s.maxHull*.65);
+  s.prizes.forEach(function(p){p.inUse=p===prize;});
+  log(s,w.time,'Shipwright','Sailing aboard the captured '+prize.name+'.','travel');
+  return null;
+ }
+ return 'Unknown shipwright order.';
 }
 /* ---- Gunnery: cannonballs that fly, land and can be dodged ----
    A broadside launches three balls from one battery (port or starboard). Each
@@ -264,7 +376,7 @@ function recoverShip(w,s){
    rake it. Each battery reloads on its own; gunners stock the shot racks, and
    an empty rack makes the next reload slower. Raiders use the same rules and
    run out their guns before firing, so a quick turn can spoil their aim. */
-var BALL_SPEED=12,HULL_HALF=1.25,BEAM_HALF=.55,RANGE=17;
+var BALL_SPEED=12,HULL_HALF=1.25,BEAM_HALF=.55;
 var TEMPERS={
  brawler:{range:7,speed:1.55,turn:.55,reload:8,ball:5,ammo:'grape',flee:.25,label:'closes to board you'},
  gunner:{range:12,speed:1.35,turn:.45,reload:9,ball:6,ammo:'round',flee:.3,label:'keeps range and pounds your hull'},
@@ -278,8 +390,8 @@ function abeam(s,t){return Math.abs(Math.sin(Math.atan2(t.x-s.x,t.z-s.z)-s.headi
 function velocityOf(o){return {x:o.vx||0,z:o.vz||0};}
 function gunCrew(s){return s.crew.filter(function(c){return !c.away&&c.task==='guns';});}
 function reloadTime(s,stocked){var g=gunCrew(s).length;return Math.max(3.5,(g>=3?5.5:g===2?6.5:8)*(1-.06*(s.upgrades.guns||0)))+(stocked?0:4);}
-function combatant(w,id){if(Object.prototype.hasOwnProperty.call(w.ships,id))return w.ships[id];for(var i=0;i<w.raiders.length;i++)if(w.raiders[i].id===id)return w.raiders[i];return null;}
-function shootable(w,o){return !!o&&o.hull>0&&!(o.npc?false:harbourSafe(o));}
+function combatant(w,id){if(typeof id!=='string')return null;if(Object.prototype.hasOwnProperty.call(w.ships,id))return w.ships[id];for(var i=0;i<w.raiders.length;i++)if(w.raiders[i].id===id)return w.raiders[i];return null;}
+function shootable(w,o){return !!o&&o.hull>0&&!o.dived&&!(o.npc?false:harbourSafe(o));}
 function addFx(w,fx){fx.id=++w.fxSeq;fx.at=w.time;w.fx.push(fx);if(w.fx.length>60)w.fx.shift();}
 function launch(w,from,side,aim,ammo,ballDamage,spread,rand){
  /* Three balls from the battery's three ports along the hull. */
@@ -299,35 +411,37 @@ function fire(w,s,target,ammunition,side){
  var e=target?combatant(w,target):null;ammunition=ammunition||'round';
  if(['round','chain','grape'].indexOf(ammunition)<0)return 'Unknown ammunition.';
  if(side!==undefined&&side!=='port'&&side!=='starboard')return 'Unknown battery.';
- if(target&&(!e||e.id===s.id||e.hull<=0))return 'No target afloat.';
+ if(target&&(!e||e.id===s.id||e.hull<=0||e.ambushOwner&&e.ambushOwner!==s.id))return 'No target afloat.';
  if(!e&&!side)return 'Choose a target or a battery.';
  if(harbourSafe(s)||(e&&!e.npc&&harbourSafe(e)))return 'Harbour guns protect anchored ships. Leave port before fighting.';
  if(s.boarding)return 'Wait for the boarding party.';
- if(e&&distance(s,e)>RANGE)return 'Out of range. Close to 170 m.';
+ if(e?.dived)return 'Wait for Old Undertow to surface.';
+ if(e&&distance(s,e)>gunneryRange(w))return gale(w)?'The squall cuts gun range to 110 m.':'Out of range. Close to 170 m.';
  if(e&&side&&batterySide(s,e)!==side)return 'The target is off the '+batterySide(s,e)+' side.';
  if(e&&!side)side=batterySide(s,e);
  if(e&&s.controlMode==='manual'&&(abeam(s,e)<.45||batterySide(s,e)!==side))return 'Target outside the '+side+' arc. Turn your flank toward it.';
  if(w.time<s.reload[side])return 'The '+side+' battery is reloading.';
  if(s.ammo<2)return 'Out of shot. Resupply in port.';
  var gunners=gunCrew(s);if(!gunners.length)return 'Put someone on the guns first.';
- var skill=taskEffect(s,'guns'),stocked=s.racks[side]>0,rand=rng(w.shotSeed=(w.shotSeed||0)+1,s.x*13+s.z*7+w.time);
+ var skill=taskEffect(s,'guns')*(s.mealUntil>w.time?1.25:1),stocked=s.racks[side]>0,rand=rng(w.shotSeed=(w.shotSeed||0)+1,s.x*13+s.z*7+w.time);
  if(stocked)s.racks[side]--;
  s.ammo-=2;s.reload[side]=w.time+reloadTime(s,stocked);s.lastShot=w.time;s.lastTarget=e?e.id:'';
- var ballDamage=(5+gunners.length*1.6*skill+s.level*.7+(s.upgrades.guns||0)*1.4);
+ var ballDamage=(5+gunners.length*1.6*skill+s.level*.7+(s.upgrades.guns||0)*1.4)*HULLS[s.hullType].power;
  var aim=e?aimPoint(s,e,.85+.15*Math.min(1,skill)):null;
- if(!aim){var sign=side==='port'?1:-1;aim={x:s.x+Math.cos(s.heading)*sign*12,z:s.z-Math.sin(s.heading)*sign*12};}
- var range=e?distance(s,e):12,spread=(.35+range*.055)*(s.controlMode==='manual'?1:1.3)/Math.max(.6,skill);
+ if(!aim){var sign=side==='port'?1:-1,reach=Math.min(12,gunneryRange(w));aim={x:s.x+Math.cos(s.heading)*sign*reach,z:s.z-Math.sin(s.heading)*sign*reach};}
+ var range=e?distance(s,e):Math.min(12,gunneryRange(w)),spread=(.35+range*.055)*(s.controlMode==='manual'?1:1.3)/Math.max(.6,skill);
  launch(w,s,side,aim,ammunition,ballDamage,spread,rand);
  if(!stocked)log(s,w.time,'Little Fuse','Racks empty on the '+side+' side! Hauling shot up from the hold.','combat');
  return null;
 }
 function hitTest(t,x,z){
  var dx=x-t.x,dz=z-t.z,along=dx*Math.sin(t.heading)+dz*Math.cos(t.heading),across=dx*Math.cos(t.heading)-dz*Math.sin(t.heading);
- return Math.abs(along)<HULL_HALF&&Math.abs(across)<BEAM_HALF;
+ var size=t.special==='beast'?2.5:t.hullType==='runner'?.85:t.hullType==='gunship'?1.18:1;
+ return Math.abs(along)<HULL_HALF*size&&Math.abs(across)<BEAM_HALF*size;
 }
 function landShot(w,shot,random){
  var from=combatant(w,shot.by),victims=w.raiders.concat(Object.keys(w.ships).map(function(k){return w.ships[k];})),hit=null;
- for(var i=0;i<victims.length;i++){var v=victims[i];if(v.id!==shot.by&&shootable(w,v)&&hitTest(v,shot.tx,shot.tz)){hit=v;break;}}
+ for(var i=0;i<victims.length;i++){var v=victims[i];if(v.id!==shot.by&&(!v.ambushOwner||v.ambushOwner===shot.by)&&shootable(w,v)&&hitTest(v,shot.tx,shot.tz)){hit=v;break;}}
  if(!hit){addFx(w,{kind:'splash',by:shot.by,x:shot.tx,z:shot.tz});return;}
  if(from&&from.npc&&hit.npc){addFx(w,{kind:'splash',by:shot.by,x:shot.tx,z:shot.tz});return;}
  var dirX=shot.tx-shot.x,dirZ=shot.tz-shot.z,len=Math.sqrt(dirX*dirX+dirZ*dirZ)||1,along=Math.abs((dirX*Math.sin(hit.heading)+dirZ*Math.cos(hit.heading))/len);
@@ -345,17 +459,22 @@ function landShot(w,shot,random){
 }
 function sunk(w,by,v,random){
  addFx(w,{kind:'sink',by:by?by.id:'',target:v.id,x:v.x,z:v.z});
- if(v.npc){v.respawn=w.time+100;v.ai='patrol';v.aim=null;spawnLoot(w,v,random);}
+ if(v.npc){v.respawn=w.time+100;v.ai='patrol';v.aim=null;if(!v.special)spawnLoot(w,v,random);resolveSpecial(w,by,v);}
  if(by&&!by.npc){
   by.kills++;by.reputation+=12;xp(by,65);
   by.streak=w.time-(by.streakAt||-999)<150?Math.min(4,(by.streak||0)+1):1;by.streakAt=w.time;
   var bounty=Math.round(60*(1+.25*(by.streak-1)));by.gold+=bounty;
-  log(by,w.time,'Mara',(by.streak>1?'Bounty streak ×'+by.streak+'! ':'')+v.name+' is going down. +'+bounty+' gold, and her cargo is floating free.','reward');
+  log(by,w.time,'Mara',(by.streak>1?'Bounty streak ×'+by.streak+'! ':'')+v.name+' defeated. +'+bounty+' gold.'+(v.npc&&!v.special?' Her cargo is floating free.':''),'reward');
  }
- if(!v.npc)recoverShip(w,v);
+ if(!v.npc){if(w.oceanKeepsTime)recordWreck(w,v);recoverShip(w,v);}
 }
 var LOOT=[{kind:'gold',amount:45,text:'a strongbox'},{kind:'ammo',amount:8,text:'a keg of shot'},{kind:'timber',amount:10,text:'good timber'},{kind:'cargo',amount:4,text:'a bale of spice'},{kind:'gold',amount:30,text:'a captain’s purse'}];
+function recordWreck(w,v){
+ w.wrecks.push({id:++w.fxSeq,name:v.name,x:v.x,z:v.z,parts:18});
+ if(w.wrecks.length>24)w.wrecks.shift();
+}
 function spawnLoot(w,v,random){
+ if(w.oceanKeepsTime)recordWreck(w,v);
  var n=3+(v.temper==='runner'?2:0);
  for(var i=0;i<n;i++){var l=LOOT[(i+Math.floor(random*5))%LOOT.length],a=i/n*Math.PI*2+random;
   w.loot.push({id:++w.fxSeq,kind:l.kind,amount:l.amount*(v.temper==='runner'?1.5:1)|0,text:l.text,x:v.x+Math.sin(a)*1.4,z:v.z+Math.cos(a)*1.4,until:w.time+90});}
@@ -385,7 +504,7 @@ function raiderTick(w,e,r,dt,random){
     a captain who shot at them in the last minute, from up to 30. */
  var keys=Object.keys(w.ships),prey=null,best=99;
  for(var k=0;k<keys.length;k++){var s=w.ships[keys[k]],d=distance(s,e),provoked=e.provokedBy===s.id&&w.time-(e.provokedAt||-999)<60;
-  if(harbourSafe(s)||s.hull<=0||d>=best)continue;if(provoked?d<30:(e.ai==='engage'||e.ai==='flee')&&e.lastPrey===s.id?d<22:(e.temper!=='runner'&&d<(s.anchored?9:15))){best=d;prey=s;}}
+  if(harbourSafe(s)||s.hull<=0||d>=best||e.ambushOwner&&e.ambushOwner!==s.id)continue;if(provoked?d<30:(e.ai==='engage'||e.ai==='flee')&&e.lastPrey===s.id?d<22:(e.temper!=='runner'&&d<(s.anchored?9:15))){best=d;prey=s;}}
  if(prey)e.lastPrey=prey.id;
  if(e.ai!=='flee'&&e.hull<e.maxHull*t.flee&&prey){e.ai='flee';var victim=prey;if(w.time-(e.lastFleeLog||-99)>30){e.lastFleeLog=w.time;log(victim,w.time,'Pip',e.name+' is running! Chase her down or let her limp off.','combat');}}
  if(e.ai==='flee'&&(!prey||best>22)){e.ai='patrol';}
@@ -412,23 +531,27 @@ function raiderTick(w,e,r,dt,random){
  if(e.aim){
   var target=w.ships[e.aim.target];
   if(w.time<e.aim.until)return;
-  if(target&&shootable(w,target)&&distance(e,target)<RANGE&&abeam(e,target)>.35&&batterySide(e,target)===e.aim.side){
+  if(target&&shootable(w,target)&&distance(e,target)<gunneryRange(w)&&abeam(e,target)>.35&&batterySide(e,target)===e.aim.side){
    var ammo=e.temper==='brawler'&&distance(e,target)<9?'grape':t.ammo;
    launch(w,e,e.aim.side,{x:e.aim.x,z:e.aim.z},ammo,t.ball*(1+(e.maxHull-90)/300),.45+distance(e,target)*.05,rng(random,w.time*17+r));
    e.reload[e.aim.side]=w.time+t.reload;e.lastShot=w.time;e.lastTarget=target.id;
   }else if(target&&w.time-(target.lastDodgeLog||-99)>12){target.lastDodgeLog=w.time;log(target,w.time,'Brisk','Ha! '+e.name+' lost her angle. Keep turning!','combat');}
   e.aim=null;return;
  }
- if(best<16&&abeam(e,prey)>.5){var side=batterySide(e,prey);if(w.time>=e.reload[side]){var lay=aimPoint(e,prey,1),v=velocityOf(prey);e.aim={side:side,target:prey.id,until:w.time+1.6,x:lay.x+v.x*1.6,z:lay.z+v.z*1.6};addFx(w,{kind:'runout',by:e.id,side:side,target:prey.id,x:e.x,z:e.z});}}
+ if(best<Math.min(16,gunneryRange(w))&&abeam(e,prey)>.5){var side=batterySide(e,prey);if(w.time>=e.reload[side]){var lay=aimPoint(e,prey,1),v=velocityOf(prey);e.aim={side:side,target:prey.id,until:w.time+1.6,x:lay.x+v.x*1.6,z:lay.z+v.z*1.6};addFx(w,{kind:'runout',by:e.id,side:side,target:prey.id,x:e.x,z:e.z});}}
 }
 function combatTick(w,dt,random){
  Object.keys(w.ships).forEach(function(id){var s=w.ships[id];s.vx=s.px===undefined||dt<=0?0:(s.x-s.px)/dt;s.vz=s.pz===undefined||dt<=0?0:(s.z-s.pz)/dt;s.px=s.x;s.pz=s.z;stockRacks(w,s,dt);collectLoot(w,s);});
  for(var i=w.shots.length-1;i>=0;i--){if(w.time>=w.shots[i].lands){var shot=w.shots.splice(i,1)[0];landShot(w,shot,rng(random,shot.id)());}}
- for(var r=0;r<w.raiders.length;r++)raiderTick(w,w.raiders[r],r,dt,random);
+ for(var r=0;r<w.raiders.length;r++){
+  var enemy=w.raiders[r];
+  if(enemy.special==='beast')beastTick(w,enemy,dt);
+  else if(!enemy.special||enemy.hull>0)raiderTick(w,enemy,r,dt,random);
+ }
  while(w.fx.length&&w.time-w.fx[0].at>6)w.fx.shift();
 }
 function migrateCombat(w){
- if(!w.shots)w.shots=[];if(!w.fx)w.fx=[];if(!w.loot)w.loot=[];if(!w.fxSeq)w.fxSeq=0;
+ if(!w.wrecks)w.wrecks=[];if(!w.shots)w.shots=[];if(!w.fx)w.fx=[];if(!w.loot)w.loot=[];if(!w.fxSeq)w.fxSeq=0;
  w.raiders.forEach(function(e){if(!e.temper)e.temper=RAIDER_TEMPERS[e.id]||'gunner';if(!e.reload)e.reload={port:0,starboard:0};if(!e.ai)e.ai='patrol';if(e.aim===undefined)e.aim=null;});
  Object.keys(w.ships).forEach(function(id){var s=w.ships[id];if(!s.reload)s.reload={port:0,starboard:0};if(!s.racks)s.racks={port:1,starboard:1};});
 }
@@ -605,19 +728,104 @@ function lookOf(s){
  var crewLook={};Object.keys(k.outfits).forEach(function(cid){var o=k.outfits[cid],r={};Object.keys(o).forEach(function(kind){var d=findDesign(s,o[kind]);if(d&&d.status==='owned')r[kind]={kind:kind,spec:modSpec(kind,d.spec)};});crewLook[cid]=r;});
  out.crew=crewLook;return out;
 }
+function specialRaider(w,id,name,x,z,hull,kind){
+ var e={id:id,name:name,npc:true,special:kind,x:x,z:z,homeX:x,homeZ:z,heading:0,hull:hull,maxHull:hull,
+  lastShot:-999,temper:'gunner',ai:'patrol',aim:null,reload:{port:0,starboard:0}};
+ w.raiders.push(e);return e;
+}
+function seaChallenges(w){
+ var cycle=Math.floor(w.time/480),start=cycle*480+90,end=start+150;
+ if(w.time>=start&&w.time<end&&w.seaEvent?.start!==start){
+  w.raiders=w.raiders.filter(function(e){return e.special!=='ghost';});
+  var first=specialRaider(w,'ghost-flagship','The Drowned Bell',-16,31,110,'ghost');
+  var second=specialRaider(w,'ghost-escort','The Unlit Lantern',-8,36,78,'ghost');
+  w.seaEvent={name:'The Drowned Fleet',start:start,end:end,targets:[first.id,second.id],winner:''};
+ }
+ if(w.seaEvent&&w.time>=w.seaEvent.end){
+  w.raiders=w.raiders.filter(function(e){return e.special!=='ghost';});w.seaEvent=null;
+ }
+ var beast=combatant(w,'undertow');
+ if(w.time>=260&&(!beast||beast.hull<=0&&w.time>=beast.respawn)){
+  w.raiders=w.raiders.filter(function(e){return e.id!=='undertow';});
+  specialRaider(w,'undertow','Old Undertow',-32,-9,165,'beast');
+ }
+}
+function resolveSpecial(w,s,e){
+ if(!e.special)return;
+ if(e.special==='beast'){
+  e.respawn=w.time+480;
+  if(s&&s.trophies.indexOf('Old Undertow’s ivory tooth')<0){
+   s.trophies.push('Old Undertow’s ivory tooth');s.gold+=225;
+   log(s,w.time,'Captain’s log','Old Undertow’s ivory tooth is mounted over the chart. +225 gold.','reward');
+  }
+ }
+ if(e.special==='ambush'&&s?.id===e.ambushOwner&&s.mission?.stage===1){
+  voyageStage(s.mission,2);
+  log(s,w.time,'Contract','The ambusher carried a chart to the Crooked Wreck. Send a salvage party.','travel');
+ }
+ if(e.special==='ghost'&&s&&w.seaEvent&&!w.seaEvent.winner&&w.seaEvent.targets.every(function(id){return combatant(w,id)?.hull<=0;})){
+  w.seaEvent.winner=s.name;s.gold+=360;s.reputation+=25;
+  log(s,w.time,'Captain’s log','The Drowned Fleet is scattered. Its chest held 360 gold.','reward');
+ }
+}
+function beastTick(w,e,dt){
+ if(e.hull<=0)return;
+ var phase=(w.time-260)%24,dive=phase>=17;
+ e.dived=dive;
+ var target=null,best=22;
+ Object.keys(w.ships).forEach(function(id){
+  var s=w.ships[id],d=distance(s,e);
+  if(shootable(w,s)&&d<best){target=s;best=d;}
+ });
+ var charge=target&&phase>=10&&phase<17;
+ e.ai=dive?'diving':charge?'charging':target&&phase>=6&&phase<10?'circling':'surfacing';
+ var x=charge?target.x:e.homeX+Math.sin(w.time*.12)*6,z=charge?target.z:e.homeZ+Math.cos(w.time*.12)*5;
+ steerTowards(e,Math.atan2(x-e.x,z-e.z),charge?.48:.65,dt);
+ var speed=charge?3:1.2;e.vx=Math.sin(e.heading)*speed;e.vz=Math.cos(e.heading)*speed;e.x+=e.vx*dt;e.z+=e.vz*dt;
+ if(charge&&best<2.7&&w.time-e.lastShot>=7){
+  e.lastShot=w.time;e.lastTarget=target.id;
+  target.hull=Math.max(0,target.hull-22);target.leak+=8;
+  addFx(w,{kind:'hit',by:e.id,target:target.id,x:target.x,z:target.z,amount:22});
+  log(target,w.time,'Brisk','Old Undertow rammed us! Turn away while it circles.','danger');
+  if(target.hull<=0)sunk(w,e,target,.5);
+ }
+}
+function marketTime(w){return w.time+(w.economyOffset||0);}
+function replenishMarkets(w){
+ var minute=Math.floor(marketTime(w)/60),elapsed=minute-w.marketWatch;
+ if(elapsed<=0)return;
+ w.marketWatch=minute;
+ Object.keys(w.markets).forEach(function(port){Object.keys(GOODS).forEach(function(good){
+  var stock=w.markets[port][good];if(stock<90)w.markets[port][good]=Math.min(90,stock+elapsed*5);
+ });});
+}
+function resumeEconomy(w,ctx){
+ if(ctx.room?.metadata?.oceanKeepsTime===true)w.oceanKeepsTime=true;
+ var paused=ctx.pausedMs||0;
+ if(w.oceanKeepsTime&&w.lastPauseMs!==undefined&&paused>w.lastPauseMs){
+  w.economyOffset=(w.economyOffset||0)+(paused-w.lastPauseMs)/1000;
+  replenishMarkets(w);
+ }
+ w.lastPauseMs=paused;
+}
 function tick(w,dt,random){
- w.time+=dt;if(Math.floor(w.time/60)>w.marketWatch){w.marketWatch=Math.floor(w.time/60);Object.keys(w.markets).forEach(function(p){Object.keys(GOODS).forEach(function(g){w.markets[p][g]=Math.min(90,w.markets[p][g]+5);});});}w.weather=Math.floor(w.time/180)%3===2?'Squall on the horizon':'Fair winds';
+ w.time+=dt;replenishMarkets(w);w.weather=Math.floor(w.time/180)%3===2?'Squall on the horizon':'Fair winds';seaChallenges(w);
  var keys=Object.keys(w.ships);
  for(var k=0;k<keys.length;k++){
   var s=w.ships[keys[k]];s.clock=w.time;workshopTick(w,s,rng(random,w.time+k));if(s.controlMode==='manual'&&w.time>=(s.steerUntil||0)&&s.steerThrottle){s.steerThrottle=0;s.anchored=true;}
-  if(s.boarding&&w.time>=s.boarding.finishAt)finishBoarding(w,s,random);
+  if(s.boarding){
+   var victim=combatant(w,s.boarding.target),approach=boardError(w,s,victim);
+   if(approach){releaseBoarders(s,victim);log(s,w.time,'Brisk','Boarders recalled. '+approach,'combat');}
+   else if(w.time>=s.boarding.finishAt)finishBoarding(w,s,random);
+  }
+  var hull=HULLS[s.hullType];
   if(s.controlMode==='manual'&&!s.boarding&&!s.away&&w.time<(s.steerUntil||0)&&!s.anchored){
-   s.heading-=(s.steerTurn||0)*dt*.6;var oldX=s.x,oldZ=s.z,wind=Math.sin(w.time/240),tail=.75+.25*Math.cos(s.heading-wind),speed=1.7*(1+s.upgrades.sails*.1)*(1-s.rigDamage/120)*tail*(.85+.15*windKnots(w)/12);
+   s.heading-=(s.steerTurn||0)*dt*.6*hull.turn;var oldX=s.x,oldZ=s.z,wind=Math.sin(w.time/240),tail=.75+.25*Math.cos(s.heading-wind),speed=1.7*hull.speed*(1+s.upgrades.sails*.1)*(1-s.rigDamage/120)*tail*(.85+.15*windKnots(w)/12);
    s.x=clamp(s.x+Math.sin(s.heading)*speed*dt*(s.steerThrottle||0),-65,65);s.z=clamp(s.z+Math.cos(s.heading)*speed*dt*(s.steerThrottle||0),-65,65);
    var shore=near(s);if(shore&&shore.kind!=='wreck'&&distance(s,shore)<4.8){s.x=oldX;s.z=oldZ;s.steerThrottle=0;s.anchored=true;if(w.time-(s.lastGrounding===undefined?-999:s.lastGrounding)>10){s.lastGrounding=w.time;s.hull=Math.max(1,s.hull-1);log(s,w.time,'Pip','Mind the reef! Anchor down before we become scenery.','danger');}}if(shore&&distance(s,shore)<6.65&&s.visited.indexOf(shore.id)<0){s.visited.push(shore.id);s.reputation+=3;xp(s,15);log(s,w.time,'Pip','Charted '+shore.name+' from the helm.','travel');}
   }
   if(s.standing.avoidStorm&&s.destination){if(w.weather!=='Fair winds'&&!s.anchored){s.anchored=true;s.sheltered=true;log(s,w.time,'Pip','Holding position until the squall passes.');}else if(w.weather==='Fair winds'&&s.sheltered){s.anchored=false;s.sheltered=false;}}
-  if(s.destination&&!s.anchored){var p=place(s.destination);if(!p){var targetId=s.destination.slice(5);p=w.ships[targetId]||w.raiders.filter(function(e){return e.id===targetId&&e.hull>0;})[0];}if(!p){s.destination=null;s.anchored=true;continue;}var d=distance(s,p),helm=s.crew.some(function(c){return c.task==='helm'&&!c.away;});var speed=(s.directive==='explore'?2.1:1.7)*(1+s.level*.03)*(1+s.upgrades.sails*.10)*(1-Math.min(.4,s.leak/200))*(1-s.rigDamage/120),step=helm?Math.min(Math.max(0,d-6.5),dt*speed):0;s.heading=Math.atan2(p.x-s.x,p.z-s.z);if(d>6.5){s.x+=(p.x-s.x)/d*step;s.z+=(p.z-s.z)/d*step;}if(d<=6.65){s.anchored=true;s.destination=null;log(s,w.time,'Pip','Anchor down at '+p.name+'. Mostly on purpose.','travel');if(s.visited.indexOf(p.id)<0){s.visited.push(p.id);s.reputation+=3;xp(s,15);}}}
+  if(s.destination&&!s.anchored){var p=place(s.destination);if(!p){p=s.destination.indexOf('wreck:')===0?w.wrecks.find(function(r){return 'wreck:'+r.id===s.destination;}):combatant(w,s.destination.slice(5));if(p?.hull<=0)p=null;}if(!p){s.destination=null;s.anchored=true;continue;}var d=distance(s,p),helm=s.crew.some(function(c){return c.task==='helm'&&!c.away;});var speed=(s.directive==='explore'?2.1:1.7)*hull.speed*(1+s.level*.03)*(1+s.upgrades.sails*.10)*(1-Math.min(.4,s.leak/200))*(1-s.rigDamage/120),stop=s.destination.indexOf('ship:')===0&&gale(w)?3.4:6.5,step=helm?Math.min(Math.max(0,d-stop),dt*speed):0;s.heading=Math.atan2(p.x-s.x,p.z-s.z);if(d>stop){s.x+=(p.x-s.x)/d*step;s.z+=(p.z-s.z)/d*step;}if(d<=stop+.15){s.anchored=true;s.destination=null;log(s,w.time,'Pip','Anchor down at '+p.name+'. Mostly on purpose.','travel');if(place(p.id)&&s.visited.indexOf(p.id)<0){s.visited.push(p.id);s.reputation+=3;xp(s,15);}}}
   s.food=Math.max(0,s.food-dt*.025);s.morale=clamp(s.morale+(s.food>0?.008:-.1)*dt,0,100);
   s.fishing=nearShoal(w,s);
   for(var j=0;j<s.crew.length;j++){var c=s.crew[j];if(c.away)continue;c.fatigue=clamp(c.fatigue+(c.task==='rest'?-.4*(1+s.upgrades.berths*.25):.028)*dt,0,100);if(c.task==='repair'&&s.timber>=.04*dt&&s.hull<s.maxHull){s.hull=Math.min(s.maxHull,s.hull+dt*.3*(1+c.level*.1)*crewEffect(c));s.timber-=dt*.04;}if(c.task==='cook'&&s.food<85)s.food=Math.min(85,s.food+dt*.035*crewEffect(c));if(c.task==='forage'&&s.food<100)s.food=Math.min(100,s.food+dt*(s.fishing?.09:.025)*crewEffect(c));if(c.task==='rest'&&c.injury>0)c.injury=Math.max(0,c.injury-dt*.08*(1+s.upgrades.berths*.4));cxp(c,dt*.07);
@@ -628,10 +836,17 @@ function tick(w,dt,random){
   if(Math.floor(w.time/8)!==Math.floor((w.time-dt)/8))coordinate(w,s);
   if(s.away&&w.time>=s.away.returnAt)finishAway(w,s,random);
   if(s.standing.autoFire&&s.directive==='hunt'&&Math.floor(w.time/3)!==Math.floor((w.time-dt)/3)){for(var r=0;r<w.raiders.length;r++)if(w.raiders[r].hull>0&&distance(s,w.raiders[r])<17){fire(w,s,w.raiders[r].id);break;}}
-  if(w.weather!=='Fair winds'&&!s.anchored)s.hull=Math.max(1,s.hull-.06*dt);
+  if(gale(w)&&!s.anchored){
+   var driftX=clamp(s.x+Math.sin(w.time/240)*dt*.34,-65,65),driftZ=clamp(s.z+Math.cos(w.time/240)*dt*.34,-65,65);
+   var reef=near({x:driftX,z:driftZ});
+   if(!reef||reef.kind==='wreck'||distance({x:driftX,z:driftZ},reef)>=4.8){s.x=driftX;s.z=driftZ;}
+   s.hull=Math.max(1,s.hull-.06*dt);
+  }
+  if(harbourSafe(s))s.prizes.forEach(function(prize){prize.ready=true;});
   mission(w,s);progress(w,s);
  }
  combatTick(w,dt,random);
+ w.raiders=w.raiders.filter(function(e){return e.special!=='ambush'||e.hull>0;});
  keys.forEach(function(id){banterTick(w,w.ships[id]);});
 }
 globalThis.game={
@@ -639,7 +854,7 @@ globalThis.game={
  createSession:function(ctx){
   var w=ctx.sessionState;
   if(!w||w.schema!==1){w={schema:1,time:0,lastTick:ctx.now-(ctx.pausedMs||0),weather:'Fair winds',ships:{},raiders:[{id:'redwake',name:'The Red Wake',npc:true,x:8,z:-6,homeX:8,homeZ:-6,hull:90,maxHull:90,heading:2,lastShot:0,respawn:0},{id:'taxman',name:'The Tax Collector',npc:true,x:24,z:6,homeX:24,homeZ:6,hull:130,maxHull:130,heading:1,lastShot:0,respawn:0}]};}
-  migrate(w);w.lastTick=ctx.now-(ctx.pausedMs||0);for(var i=0;i<ctx.players.length;i++)if(!w.ships[ctx.players[i].id])w.ships[ctx.players[i].id]=newShip(ctx.players[i].id,ctx.players[i].displayName||ctx.players[i].name,i);migrate(w);Object.keys(w.ships).forEach(function(id){var s=w.ships[id];s.steerUntil=w.time;s.steerThrottle=0;s.steerTurn=0;if(s.controlMode==='manual')s.anchored=true;});return result(ctx,w);
+  migrate(w);resumeEconomy(w,ctx);w.lastTick=ctx.now-(ctx.pausedMs||0);for(var i=0;i<ctx.players.length;i++)if(!w.ships[ctx.players[i].id])w.ships[ctx.players[i].id]=newShip(ctx.players[i].id,ctx.players[i].displayName||ctx.players[i].name,i);migrate(w);Object.keys(w.ships).forEach(function(id){var s=w.ships[id];s.steerUntil=w.time;s.steerThrottle=0;s.steerTurn=0;if(s.controlMode==='manual')s.anchored=true;});return result(ctx,w);
  },
  onMembershipChange:function(ctx){var w=ctx.sessionState;if(ctx.membership.change==='joined'&&!w.ships[ctx.membership.userId]){if(Object.keys(w.ships).length>=16)return {ok:false,error:'This sea has room for 16 captains.'};w.ships[ctx.membership.userId]=newShip(ctx.membership.userId,ctx.membership.name,Object.keys(w.ships).length);}migrate(w);return result(ctx,w);},
  onPlayerMessage:function(ctx){
@@ -651,7 +866,14 @@ globalThis.game={
   if(!s)return {ok:false,error:'No ship assigned to this participant.'};
   var error=null;
   if(m.type==='sail'){var p=place(m.destination);if(!p)error='Unknown destination.';else if(s.away||s.boarding)error='Wait for the away party to return.';else{s.controlMode='course';s.destination=p.id;s.sheltered=false;s.anchored=false;if(w.time>=s.crew[0].manualUntil)s.crew[0].task='helm';log(s,w.time,'Mara','Set course for '+p.name+'. Try not to hit it.','travel');}}
-  else if(m.type==='pursue'){var target=(Object.prototype.hasOwnProperty.call(w.ships,m.target)?w.ships[m.target]:null)||w.raiders.filter(function(e){return e.id===m.target&&e.hull>0;})[0];if(!target||target.id===s.id||!Number.isFinite(target.x))error='No target afloat.';else if(s.away||s.boarding)error='Wait for the away party.';else{s.controlMode='course';s.destination='ship:'+target.id;s.anchored=false;if(w.time>=s.crew[0].manualUntil)s.crew[0].task='helm';log(s,w.time,'Mara','Close with '+target.name+'. Looking charming is optional.','combat');}}
+  else if(m.type==='sail-wreck'){
+   var wreck=w.wrecks.find(function(r){return r.id===m.id;});
+   if(!wreck)error='That wreck is no longer on the chart.';
+   else if(s.away||s.boarding)error='Wait for the away party.';
+   else{s.controlMode='course';s.destination='wreck:'+wreck.id;s.sheltered=false;s.anchored=false;if(w.time>=s.crew[0].manualUntil)s.crew[0].task='helm';}
+  }
+  else if(m.type==='pursue'){var target=(typeof m.target==='string'&&own(w.ships,m.target)?w.ships[m.target]:null)||w.raiders.filter(function(e){return e.id===m.target&&e.hull>0;})[0];if(!target||target.id===s.id||target.ambushOwner&&target.ambushOwner!==s.id||!Number.isFinite(target.x))error='No target afloat.';else if(s.away||s.boarding)error='Wait for the away party.';else{s.controlMode='course';s.destination='ship:'+target.id;s.anchored=false;if(w.time>=s.crew[0].manualUntil)s.crew[0].task='helm';log(s,w.time,'Mara','Close with '+target.name+'. Looking charming is optional.','combat');}}
+  else if(m.type==='anchor'&&s.boarding)error='Wait for the boarding party.';
   else if(m.type==='anchor'){s.sheltered=false;s.anchored=!s.anchored;if(!s.anchored&&!s.destination)s.anchored=true;log(s,w.time,'Brisk',s.anchored?'Anchor down. Mind your toes.':'Heave away!');}
   else if(m.type==='directive'){if(['prosper','hunt','explore','survive'].indexOf(m.value)<0)error='Unknown directive.';else{s.directive=m.value;log(s,w.time,'Captain’s orders','Standing directive: '+m.value+'.');coordinate(w,s);}}
   else if(m.type==='crew-banter-reply'){
@@ -673,6 +895,7 @@ globalThis.game={
    else if(m.type==='decision'&&w.time<(s.lastBrain[c.id]===undefined?-999:s.lastBrain[c.id])+5)error='Decision already made for this watch.';
    else if(m.type==='decision'&&w.time<c.manualUntil)error='A direct order is still in effect.';
    else if(m.type==='decision'&&available(w,s,c).indexOf(m.task)<0)error='That duty station is already staffed.';
+   else if(s.hullType!=='brig'&&m.task==='guns'&&c.task!=='guns'&&stationCount(s,'guns',c.id)>=capacity(s,'guns'))error='That hull has no free gun post.';
    else if(!canTask(w,s,c,m.task,m.issuer,!!m.override))error='Outside '+c.role.toLowerCase()+" duties. An officer may override only during danger (low hull, low food, or nearby enemy).";
    else{c.task=m.task;if(m.type==='order'){c.manualUntil=w.time+35;c.orderRevision++;c.reason='Following a direct captain’s order.';learn(w,s,c,m.task,.5);c.preferences[m.task]=clamp((c.preferences[m.task]||0)+.7,0,6);c.memories.push({task:m.task,directive:s.directive,emergency:emergency(w,s),text:String(m.note||'Direct order: '+m.task).slice(0,120)});if(c.memories.length>10)c.memories.shift();log(s,w.time,c.name.split(' ')[0],(m.override?'By the first mate’s warrant! ':'')+crewSays(c,m.task));}else{s.lastBrain[c.id]=w.time;c.reason='Model proposal validated against duties and the current watch.';c.brain=m.source==='browser'&&id===s.id?'browser LLM':'local LLM';
     var spoken=dialogueText(m.dialogue);
@@ -692,15 +915,36 @@ globalThis.game={
    else{s.steerTurn=m.turn;s.steerThrottle=m.throttle;s.steerUntil=w.time+2;s.anchored=m.throttle===0;}
   }
   else if(m.type==='board'){
-   var e=w.raiders.filter(function(e){return e.id===m.target&&e.hull>0;})[0],ids=Array.isArray(m.crewIds)?m.crewIds:[],party=s.crew.filter(function(c){return ids.indexOf(c.id)>=0&&c.rank>0&&!c.away&&c.injury<40;});
+   var e=combatant(w,m.target),ids=Array.isArray(m.crewIds)?m.crewIds:[],party=s.crew.filter(function(c){return ids.indexOf(c.id)>=0&&c.rank>0&&!c.away&&c.injury<40;});
    if(s.away||s.boarding)error='The ship needs its away crew back first.';
-   else if(!e)error='Boarding is available against raiders only.';
-   else if(harbourSafe(s))error='Leave the harbour before boarding a raider.';
-   else if(distance(s,e)>7)error='Close within 70 m to board.';
-   else if(e.hull>e.maxHull*.45)error='Weaken the raider below 45% hull before boarding.';
-   else if(e.boardedBy)error='Another captain is already boarding that prize.';
-   else if(ids.length!==2||party.length!==2)error='Choose two fit sailors and keep the captain aboard.';
-   else{var chance=clamp(.60+(party.some(function(c){return c.id==='brisk'||c.id==='fuse';})?.15:0)+(e.shock||0)/300-(party.some(function(c){return c.fatigue>75;})?.15:0),.2,.95);party.forEach(function(c){c.away=true;});e.boardedBy=s.id;s.boarding={target:e.id,crewIds:ids,chance:chance,finishAt:w.time+12};s.anchored=true;s.destination=null;log(s,w.time,'Brisk','Grapples away. The boarding party returns in 12 seconds.','combat');}
+   else if(e?.ambushOwner&&e.ambushOwner!==id)error='That voyage belongs to another captain.';
+   else error=boardError(w,s,e);
+   if(!error){
+    if(e.boardedBy)error='Another captain is already boarding that prize.';
+    else if(ids.length!==2||party.length!==2)error='Choose two fit sailors and keep the captain aboard.';
+    else{
+     var chance=clamp(.60+(party.some(function(c){return c.id==='brisk'||c.id==='fuse';})?.15:0)+(e.shock||0)/300-
+      (party.some(function(c){return c.fatigue>75;})?.15:0)+(s.mealUntil>w.time?.12:0),.2,.95);
+     party.forEach(function(c){c.away=true;});e.boardedBy=s.id;
+     s.boarding={target:e.id,crewIds:ids,chance:chance,finishAt:w.time+12};s.anchored=true;s.destination=null;
+     log(s,w.time,'Brisk','Grapples away. The boarding party returns in 12 seconds.','combat');
+     if(!e.npc)log(e,w.time,'Brisk',s.name+' sent boarders. Break away or reach harbour before they take the deck.','danger');
+    }
+   }
+  }
+  else if(m.type==='meal'){
+   var cook=crewById(s,'tallow');
+   if(cook.away||cook.task!=='cook'||cook.injury>=40)error='Put a fit Tallow on galley duty first.';
+   else if(s.mealUntil>w.time)error='The crew is still fortified by its last meal.';
+   else if(s.food<18)error='Tallow needs 18 provisions for a hot meal.';
+   else{s.food-=18;s.mealUntil=w.time+70;log(s,w.time,'Tallow','A hot stew before steel. Gunnery and boarding are steadier for 70 seconds.','reward');}
+  }
+  else if(m.type==='hull')error=shipwright(w,s,m);
+  else if(m.type==='wreck'){
+   var wreck=w.wrecks.find(function(r){return r.id===m.id;});
+   if(!wreck||!s.anchored||distance(s,wreck)>7)error='Anchor within 70 m of a persistent wreck to recover her timber.';
+   else if(s.away||s.boarding)error='Wait for the away party.';
+   else{s.timber+=wreck.parts;w.wrecks.splice(w.wrecks.indexOf(wreck),1);log(s,w.time,'Pip','Recovered '+wreck.parts+' timber from '+wreck.name+'.','reward');}
   }
   else if(m.type==='fire')error=fire(w,s,typeof m.target==='string'&&m.target?m.target:'',m.ammunition,m.side);
   else if(m.type==='away'){
@@ -747,12 +991,13 @@ globalThis.game={
    else if(m.id!=='daily'&&s.missionsDone.indexOf(m.id)>=0)error='This contract has already been paid.';
    else if(s.mission)error='Finish or abandon the current contract.';
    else{var def=BOOK[m.id],port=near(s,'port'),day=Math.floor(w.time/240);
-    if(m.id==='daily'&&(!s.anchored||!port))error='Pick up the daily job at either port.';
+    if(def.port&&(!s.anchored||port?.id!==def.port))error='Accept this faction contract while anchored at its port.';
+    else if(m.id==='daily'&&(!s.anchored||!port))error='Pick up the daily job at either port.';
     else if(m.id==='daily'&&s.dailyDone.indexOf(day)>=0)error='Today’s port job is already paid. Return next sea day.';
-    else{s.mission={id:def.id,title:def.title,reward:def.reward,start:s.kills};if(m.id==='daily'){s.mission.day=day;s.mission.destination=port.id==='saltwick'?'gallows':'saltwick';}log(s,w.time,'Contract',s.mission.title+' accepted.','travel');}
+    else{s.mission={id:def.id,title:def.title,reward:def.reward,start:s.kills};if(def.port)s.mission.destination=def.port;if(m.id==='condemned')voyageStage(s.mission,0);if(m.id==='daily'){s.mission.day=day;s.mission.destination=port.id==='saltwick'?'gallows':'saltwick';}log(s,w.time,'Contract',s.mission.title+' accepted.','travel');}
    }
   }
-  else if(m.type==='abandon'){s.mission=null;}
+  else if(m.type==='abandon'){if(s.mission?.ambusher){var ambusher=s.mission.ambusher;w.raiders=w.raiders.filter(function(e){return e.id!==ambusher;});}s.mission=null;}
   else if(m.type==='standing'){
    var rule=m.rule,value=m.value;
    if(rule==='repairAt'&&[50,75,90].indexOf(value)>=0)s.standing.repairAt=value;
@@ -774,7 +1019,7 @@ globalThis.game={
   else if(m.type!=='sync')error='Unknown command.';
   if(error)return {ok:false,error:error};mission(w,s);progress(w,s);s.crew.forEach(function(c){c.allowedTasks=available(w,s,c);});return result(ctx,w);
  },
- onTick:function(ctx){var w=ctx.sessionState;migrate(w);var now=ctx.now-(ctx.pausedMs||0),dt=clamp((now-w.lastTick)/1000,0,2);w.lastTick=now;tick(w,dt,ctx.random);return result(ctx,w);}
+ onTick:function(ctx){var w=ctx.sessionState;migrate(w);resumeEconomy(w,ctx);var now=ctx.now-(ctx.pausedMs||0),dt=clamp((now-w.lastTick)/1000,0,2);w.lastTick=now;tick(w,dt,ctx.random);return result(ctx,w);}
 };
 /* Paid Pluck orders reach the authority only through ctx.pluckOrders, which the
    platform fills from its own order rows (spec: pull with acknowledgement).

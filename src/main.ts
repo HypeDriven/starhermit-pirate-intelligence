@@ -25,7 +25,7 @@ import {seaChart} from './charts.js';
 import {combatUpdate,combatLabels,cameraShake,inBattle} from './combat.js';
 import {animateCrew} from './crew.js';
 import {buildIslands,animateIslands,jobSite,jobSites,siteLabel} from './islands.js';
-import {createSeaLife,animateSeaLife} from './sealife.js';
+import {createSeaLife,animateSeaLife,animateUndertow} from './sealife.js';
 // Other captains' crews are private; their decks show a plausible watch.
 const PEER_CREW={crew:[{task:'helm'},{task:'lookout'},{task:'guns'}]},NPC_CREW={crew:[{task:'helm'},{task:'lookout'},{task:'guns'}]};
 import {applyLook,box,mat,crewDoll,makeLongboat,shipModel,createOcean,setShoals,animateEnvironment,animateShip,setWakes,oceanWakeData} from './visuals.js';
@@ -104,7 +104,7 @@ function watch(c:any){c.on('game',got);c.on('error',(e:any)=>flash(String(e)));c
 function local(){if(roomSocket){roomSocket.close();roomSocket=null;}room=null;if(channel)channel.close();state=null;crewVoice.reset();shipNameDraft='';online=false;me='captain-local';const saved:any=storage.getJson('practice-world');channel=authority('server.js',{context:{sessionId:'brine-local',players:[{id:me,name:'Captain'}],sessionState:saved||null},rate:4});watch(channel);network='Local practice · saved on device';}
 function connect(id:string){activeSession=id;if(channel)channel.close();state=null;crewVoice.reset();shipNameDraft='';me=platform.player()?.userId||'';online=true;channel=platform.connectGame(id);watch(channel);network='StarHermit · connecting';channel.on('open',()=>{network='StarHermit · persistent world';});channel.on('disconnected',()=>{network='Reconnecting to StarHermit…';});}
 async function listWorlds(){try{sessionList=await platform.sessions.list();roomsList=await platform.rooms.browse({inProgress:true});}catch(e){flash(String(e));}}
-async function makeWorld(){try{if(roomSocket){roomSocket.close();roomSocket=null;}room=await platform.rooms.create({name:worldName.trim()||'The Quarrelsome Sea',teamCount:1,seatsPerTeam:8,isVisible:worldPublic,joinInProgress:true,backfillAiPlayers:0});room=await platform.rooms.open(room.id);roomSocket=platform.rooms.connect(room.id);roomSocket.on('roster',(r:any)=>{if(!room||r.id!==room.id)return;room=r;if(r.gameSessionId&&(!online||activeSession!==r.gameSessionId))connect(r.gameSessionId);});room=await platform.rooms.start(room.id);if(room.gameSessionId)connect(room.gameSessionId);}catch(e){flash(String(e));}}
+async function makeWorld(){try{if(roomSocket){roomSocket.close();roomSocket=null;}room=await platform.rooms.create({name:worldName.trim()||'The Quarrelsome Sea',teamCount:1,seatsPerTeam:8,isVisible:worldPublic,metadata:{oceanKeepsTime:worldPublic},joinInProgress:true,backfillAiPlayers:0});room=await platform.rooms.open(room.id);roomSocket=platform.rooms.connect(room.id);roomSocket.on('roster',(r:any)=>{if(!room||r.id!==room.id)return;room=r;if(r.gameSessionId&&(!online||activeSession!==r.gameSessionId))connect(r.gameSessionId);});room=await platform.rooms.start(room.id);if(room.gameSessionId)connect(room.gameSessionId);}catch(e){flash(String(e));}}
 async function joinWorld(){try{if(roomSocket){roomSocket.close();roomSocket=null;}room=await platform.rooms.joinByCode(joinCode.trim());roomSocket=platform.rooms.connect(room.id);roomSocket.on('roster',(r:any)=>{if(!room||r.id!==room.id)return;room=r;if(r.gameSessionId&&(!online||activeSession!==r.gameSessionId))connect(r.gameSessionId);});if(room.gameSessionId)connect(room.gameSessionId);else flash('Joined. Waiting for the host to start this sea.');}catch(e){flash(String(e));}}
 async function joinOpenWorld(){try{if(roomSocket){roomSocket.close();roomSocket=null;}const found=await platform.rooms.quickJoin({includeInProgress:true});if(!found){flash('No listed sea has an open berth. Create one or join by code.');return;}room=found;if(roomSocket)roomSocket.close();roomSocket=platform.rooms.connect(room.id);roomSocket.on('roster',(r:any)=>{if(!room||r.id!==room.id)return;room=r;if(r.gameSessionId&&(!online||activeSession!==r.gameSessionId))connect(r.gameSessionId);});if(room.gameSessionId)connect(room.gameSessionId);else flash('Joined an open sea. Waiting for its captain to start.');}catch(e){flash(String(e));}}
 function updateBrainFields(){const c=brainConfigs[selectedCrew]||{};endpoint=c.base_url||'http://127.0.0.1:8080/v1';model=c.model||'smollm2-135m';apiKeyEnv=c.api_key_env||'';brainMode=c.mode==='endpoint'?1:0;}
@@ -223,7 +223,8 @@ function labelAt(text:string,x:number,y:number,z:number,color:string,id?:string,
 function renderScene(){
  const f=frame(),s=state?.myShip;camera.aspect=f.width/Math.max(1,f.height);camera.updateProjectionMatrix();
  const allShips=state?state.ships.concat(state.raiders):[];
- const liveShips=allShips.filter((ship:any)=>ship.hull>0);
+ const surfaceShips=allShips.filter((ship:any)=>ship.special!=='beast');
+ const liveShips=surfaceShips.filter((ship:any)=>ship.hull>0);
  motion.smooth(allShips,frameDt);
  const shipPose=s?poses[s.id]||s:{x:0,z:0},focus={x:shipPose.x,z:shipPose.z};
  if(s?.away){const p=places.find(p=>p.id===s.away.place)!,dx=shipPose.x-p.x,dz=shipPose.z-p.z,d=Math.max(.1,Math.hypot(dx,dz)),move=boatProgress(state.time+Math.min(.3,elapsed-snapshotAt),s.away);const site=jobSite(p.id,s.away.job),sx=site?site.x/METRES:p.x+dx/d*2.2,sz=site?site.z/METRES:p.z+dz/d*2.2;focus.x+=(sx-shipPose.x)*move;focus.z+=(sz-shipPose.z)*move;}
@@ -239,11 +240,15 @@ function renderScene(){
  setShoals(state.shoals||[]);animateSeaLife(state.time+Math.min(.3,elapsed-snapshotAt),frameDt,focus,liveShips.map((ss:any)=>{const p=poses[ss.id]||ss;return {x:p.x*METRES,z:p.z*METRES,heading:p.heading||0,way:ss.anchored?0:Math.min(1,Math.hypot(ss.vx||0,ss.vz||0)/1.7)};}),state.shoals||[]);
  const storm=state.weather!=='Fair winds',light=daylight(state.time);
  graphics.begin(state.time,frameDt,camera,storm,zoom);
- const all=allShips,visible:any={};let clothBudget=graphics.profile.clothShips;
+ const undertow=state.raiders.find((r:any)=>r.special==='beast'&&r.hull>0);
+ animateUndertow(undertow,undertow&&(poses[undertow.id]||undertow),state.time);
+ const all=surfaceShips,visible:any={};let clothBudget=graphics.profile.clothShips;
  for(const ss of all){
   const obj=ships[ss.id]||buildShip(ss.id,!!ss.npc);
   visible[ss.id]=true;
   obj.g.visible=ss.hull>0;
+  const hullScale=ss.hullType==='runner'?.85:ss.hullType==='gunship'?1.18:1;
+  obj.g.scale.set(hullScale,ss.special==='ghost'?.82:1,hullScale);
  }
  motion.hulls(liveShips,ships,graphics.water?.probe.poses,me,!!s?.away,frameDt,elapsed);
  for(const ss of liveShips){
@@ -346,7 +351,7 @@ function ordersPanel(x:number,y:number,width:number,height:number,scale:number){
 }
 function bottom(w:number,h:number,scale:number,mobile:boolean){
  const s=state?.myShip;if(!s)return;
- const destination=places.find(p=>p.id===s.destination)||state.raiders.concat(state.ships).find((p:any)=>'ship:'+p.id===s.destination);
+ const destination=places.find(p=>p.id===s.destination)||state.raiders.concat(state.ships).find((p:any)=>'ship:'+p.id===s.destination)||state.wrecks?.find((p:any)=>'wreck:'+p.id===s.destination);
  const width=w/scale,height=h/scale,bh=mobile?156:167,y=height-bh;
  draw.box(0,y*scale,w,bh*scale,'deckbar');
  ui.area({x:20*scale,y:(y+13)*scale,width:(width-40)*scale,height:(bh-20)*scale},()=>ui.row('Bottom',()=>{
@@ -355,7 +360,7 @@ function bottom(w:number,h:number,scale:number,mobile:boolean){
    ui.row('command box',()=>{orderText=ui.textField(__displayText('Direct command'),orderText,{width:Math.max(150,width-885),placeholder:__displayText('Peg, repair the hull…'),maxChars:160});button('Give order  ↵',parseOrder,true);},{spacing:8});
    if(s.controlMode==='manual'&&!s.away&&!s.boarding&&!panel)helmControls();
    ui.row('actions',()=>{button(s.away?'Longboat · expedition':landing(s)?.kind==='wreck'?'Go ashore · salvage':landing(s)?'Go ashore · timber':'Longboat',openLongboat,!!landing(s));button('Trade in port',()=>{panel='trade';});button('Fire broadside  [F]',()=>command({type:'fire',target:selectedEnemy,ammunition:['round','chain','grape'][ammoType]}));button('Targets',()=>{panel='combat';});button('Shipyard',()=>{panel='yard';});button('Workshop',()=>{panel='workshop';});},{spacing:8});
-   ui.label(__displayText(s.away?'Longboat · '+(!s.away.choice&&state.time>=s.away.encounterAt?'encounter ready · ':'')+'returns in '+Math.max(0,Math.ceil(s.away.returnAt-state.time))+'s':s.destination?'Sailing to '+destination?.name+' · '+Math.round(distanceTo(s,destination)*METRES)+' m':s.mission?'CONTRACT: '+s.mission.title:'No contract. The sea is full of bad opportunities.'),{size:10,color:C.muted});
+   ui.label(__displayText(s.away?'Longboat · '+(!s.away.choice&&state.time>=s.away.encounterAt?'encounter ready · ':'')+'returns in '+Math.max(0,Math.ceil(s.away.returnAt-state.time))+'s':s.destination?'Sailing to '+destination?.name+' · '+Math.round(distanceTo(s,destination||s)*METRES)+' m':s.mission?'CONTRACT: '+s.mission.title:'No contract. The sea is full of bad opportunities.'),{size:10,color:C.muted});
   },{spacing:10});}
  },{spacing:24,width:width-40}));
 }
@@ -368,7 +373,7 @@ function battleTarget(s:any){
 }
 function broadside(side:'port'|'starboard'){
  const s=state?.myShip;if(!s)return;const t=battleTarget(s);
- const aimed=t&&batteryFacing(s,t)===side&&distanceTo(s,t)<17;
+ const aimed=t&&!t.dived&&batteryFacing(s,t)===side&&distanceTo(s,t)<(state.weather==='Fair winds'?17:11);
  command({type:'fire',side,target:aimed?t.id:'',ammunition:['round','chain','grape'][ammoType]});
 }
 function battleStrip(w:number,h:number,scale:number,mobile:boolean){
@@ -400,7 +405,7 @@ function distanceTo(s:any,p:any){return p?Math.sqrt((s.x-p.x)**2+(s.z-p.z)**2):9
 
 function portNear(s:any){return state?.places?.find((p:any)=>p.kind==='port'&&distanceTo(s,p)<7);}
 function cargoTotal(s:any){return s.cargo+(s.goods?.cloth||0)+(s.goods?.medicine||0);}
-function cargoLimit(s:any){return 50+(s.upgrades?.hold||0)*15;}
+function cargoLimit(s:any){return (state?.hulls?.[s.hullType]?.hold||50)+(s.upgrades?.hold||0)*15;}
 function ordersBook(s:any){
  ui.paragraph(__displayText('Brisk coordinates free stations each watch. Captain orders reserve a station for 35 seconds; fresh model decisions also take priority over instincts.'),dialogWidth,{size:12});
  const orders=s.standing||{repairAt:75,restAt:70,avoidStorm:false,autoFire:true};
@@ -481,7 +486,7 @@ function crewDialog(s:any){
  }
 }
 function worldDialog(){
- ui.paragraph(__displayText('Local practice is playable now. Online worlds use the same server rules through StarHermit sessions, with one ship for every captain. Empty worlds pause under StarHermit’s recovery policy.'),dialogWidth,{size:12});
+ ui.paragraph(__displayText('Local practice is playable now. Online worlds use the same server rules through StarHermit sessions, with one ship for every captain. Listed seas retain wrecks and restock their markets while empty. Other ship activity pauses until captains return.'),dialogWidth,{size:12});
  if(online&&!state.featureVersion)ui.paragraph(__displayText('This sea was created with earlier rules. Create a new persistent sea to use the expanded chart, markets and crew systems.'),dialogWidth,{size:12});
  ui.grid('Captain’s hub',()=>{button('Contracts',()=>panel='missions');button('Sea atlas',()=>panel='atlas');button('Captain’s log',()=>panel='logbook');button('Standing orders & watch',()=>panel='book');},{columns:dialogWidth<430?1:2,width:dialogWidth,gap:6});
  ui.label(__displayText(online?'CONNECTED TO STARHERMIT':'PLAYING LOCAL PRACTICE'),{color:C.gold,size:10});
@@ -489,7 +494,7 @@ function worldDialog(){
   ui.paragraph(__displayText('You are playing as a guest. Sign in with StarHermit to create a persistent sea, invite other captains and return to saved online sessions.'),dialogWidth,{size:12});
   button('StarHermit account',()=>{platform.requestSignIn().catch(e=>flash(String(e)));});
  }else{
-  ui.label(__displayText('Signed in: '+platform.player()!.displayName),{size:12});worldName=ui.textField(__displayText('New sea name'),worldName,{width:dialogWidth,maxChars:60});worldPublic=ui.checkbox(__displayText('List this sea publicly'),worldPublic);ui.paragraph(__displayText(worldPublic?'Any signed-in captain can find the sea in the public list.':'A private sea can be joined with its invitation code.'),dialogWidth,{size:11});ui.row('online actions',()=>{button('Create persistent sea',makeWorld,true);button('Refresh worlds',listWorlds);});button('Join an open sea',joinOpenWorld);
+  ui.label(__displayText('Signed in: '+platform.player()!.displayName),{size:12});worldName=ui.textField(__displayText('New sea name'),worldName,{width:dialogWidth,maxChars:60});worldPublic=ui.checkbox(__displayText('List this sea publicly'),worldPublic);ui.paragraph(__displayText(worldPublic?'Any signed-in captain can find the sea. Wrecks and market stock persist between visits.':'A private sea can be joined with its invitation code.'),dialogWidth,{size:11});ui.row('online actions',()=>{button('Create persistent sea',makeWorld,true);button('Refresh worlds',listWorlds);});button('Join an open sea',joinOpenWorld);
   joinCode=ui.textField(__displayText('World join code'),joinCode,{width:Math.min(300,dialogWidth),maxChars:8});button('Join by code',joinWorld);
   if(activeSession)ui.label(__displayText('Session: '+activeSession),{font:__l10nFont('monospace'),size:10,color:C.muted});
   if(room){ui.label(__displayText('WORLD CODE: '+(room.joinCode||'Starting…')),{color:C.gold});ui.paragraph(__displayText((room.name||'Persistent sea')+' · '+room.participants.length+' / '+room.seatsPerTeam+' captains'),dialogWidth,{size:11});}
@@ -509,15 +514,27 @@ function dialogs(){
   if(panel==='crew')crewDialog(s);
   if(panel==='world')worldDialog();
   if(panel==='atlas'){ui.paragraph(__displayText('Four trading ports, four islands and one extremely crooked wreck. Wind affects speed at the manual helm. Choose a destination for an automatic course.'),dialogWidth,{size:12});ui.grid('Atlas destinations',()=>{for(const p of places)ui.style(__l10nStyle('card')).column('atlas-'+p.id,()=>{ui.paragraph(__displayText(p.name),dialogWidth<430?dialogWidth-24:(dialogWidth-58)/2,{size:16,weight:'bold'});ui.label(__displayText(Math.round(distanceTo(s,p)*METRES)+' m · '+p.kind),{size:11});button('Sail to '+p.name,()=>{route(p.id);panel='';});},{spacing:5});},{columns:dialogWidth<430?1:2,width:dialogWidth,gap:10});}
-  if(panel==='settings'){wideButton('StarHermit engine options · F1',()=>{panel='';__l10nOptions();},true);ui.paragraph(__displayText('Choose graphics quality and frame rate in engine options. Infinite enables the full remaster: spectral water, 4K reflections, volumetric weather, fire and cannon smoke, and the engine’s 2× supersampling. Auto adjusts quality to your machine.'),dialogWidth,{size:12});ui.paragraph(__displayText(graphics.description()),dialogWidth,{size:11});ui.heading(__displayText('The ship’s soundscape'),{size:19});ui.grid('Sound switches',()=>{button(musicOn?'Music: on':'Music: off',()=>{musicOn=!musicOn;saveSoundSettings();},musicOn);button(effectsOn?'Effects: on':'Effects: off',()=>{effectsOn=!effectsOn;saveSoundSettings();},effectsOn);button(seaOn?'Sea ambience: on':'Sea ambience: off',()=>{seaOn=!seaOn;saveSoundSettings();},seaOn);button(crewVoicesOn?'Crew voices: on':'Crew voices: off',()=>{crewVoicesOn=!crewVoicesOn;saveSoundSettings();},crewVoicesOn);},{columns:dialogWidth<380?1:2,width:dialogWidth,gap:6});
+  if(panel==='atlas'&&state.wrecks?.length){
+   ui.heading(__displayText('Wrecks reported by captains'),{size:18});
+   for(const wreck of state.wrecks){
+    const metres=Math.round(distanceTo(s,wreck)*METRES);
+    ui.paragraph(__displayText(wreck.name+' · '+metres+' m'),dialogWidth,{size:12});
+    button('Sail to wreck',()=>{command({type:'sail-wreck',id:wreck.id});panel='';});
+    if(s.anchored&&metres<70)button('Recover wreck timber',()=>command({type:'wreck',id:wreck.id}));
+   }
+  }
+  if(panel==='settings'){wideButton('StarHermit engine options · F1',()=>{panel='';__l10nOptions();},true);ui.paragraph(__displayText('Choose Auto or Custom graphics in engine options. Auto uses your device and frame-rate limit to balance ocean, weather and lighting effects. Custom lets you tune shadows, anti-aliasing and other effects.'),dialogWidth,{size:12});ui.paragraph(__displayText(graphics.description()),dialogWidth,{size:11});ui.heading(__displayText('The ship’s soundscape'),{size:19});ui.grid('Sound switches',()=>{button(musicOn?'Music: on':'Music: off',()=>{musicOn=!musicOn;saveSoundSettings();},musicOn);button(effectsOn?'Effects: on':'Effects: off',()=>{effectsOn=!effectsOn;saveSoundSettings();},effectsOn);button(seaOn?'Sea ambience: on':'Sea ambience: off',()=>{seaOn=!seaOn;saveSoundSettings();},seaOn);button(crewVoicesOn?'Crew voices: on':'Crew voices: off',()=>{crewVoicesOn=!crewVoicesOn;saveSoundSettings();},crewVoicesOn);},{columns:dialogWidth<380?1:2,width:dialogWidth,gap:6});
    ui.label(__displayText('Music volume · '+Math.round(musicVolume*100)+'%'),{size:11,color:C.gold});ui.grid('Music level',()=>{button('Music quieter',()=>changeVolume(true,-.1),false,musicVolume<=0);button('Music louder',()=>changeVolume(true,.1),false,musicVolume>=1);},{columns:2,width:dialogWidth,gap:6});
    ui.label(__displayText('Effects volume · '+Math.round(effectsVolume*100)+'%'),{size:11,color:C.gold});ui.grid('Effects level',()=>{button('Effects quieter',()=>changeVolume(false,-.1),false,effectsVolume<=0);button('Effects louder',()=>changeVolume(false,.1),false,effectsVolume>=1);},{columns:2,width:dialogWidth,gap:6});
    ui.paragraph(__displayText(audioStatus()+'. Original instrumental cues change between harbour, open sea and combat, with gentle crossfades. Music starts after your first interaction.'),dialogWidth,{size:12});button('Test cannon sound',()=>cue('cannon-fire'));ui.paragraph(__displayText('MOSS-generated cannons, timber impacts, rigging, oars, axes, bells, coins and weather follow game events. Sea ambience adds quiet water, deck creaks and gulls. The engine’s mixer controls their overall volume.'),dialogWidth,{size:11});brainLoadControl();button('Browser brain details',()=>panel='brains');}
   if(panel==='book')ordersBook(s);
-  if(panel==='logbook')logbook(s);
+  if(panel==='logbook'){
+   for(const trophy of s.trophies||[])ui.label(__displayText('Trophy: '+trophy),{color:C.gold,size:13});
+   logbook(s);
+  }
   if(panel==='missions'){
-   if(s.mission){const def=state.contracts?.[s.mission.id];ui.heading(__displayText(s.mission.title));ui.paragraph(__displayText((def?.desc||'Fulfil this contract.')+(s.mission.destination?' Destination: '+places.find(p=>p.id===s.mission.destination)?.name+'.':'')+' Reward: '+s.mission.reward+' gold.'),dialogWidth,{size:13});button('Abandon contract',()=>command({type:'abandon'}));}
-   else{for(const m of Object.values(state.contracts||{}) as any[]){const done=m.id==='daily'?s.dailyDone?.includes(Math.floor(state.time/240)):s.missionsDone?.includes(m.id);ui.style(__l10nStyle('card')).column(m.id,()=>{ui.paragraph(__displayText(m.title),dialogWidth-24,{weight:'bold',size:15});ui.label(__displayText(m.reward+' GOLD'),{size:11});ui.paragraph(__displayText(m.desc),dialogWidth-24,{size:12});button(done?(m.id==='daily'?'Done today':'Completed'):'Accept contract',()=>command({type:'mission',id:m.id}),false,done);},{width:dialogWidth,spacing:7});}}
+   if(s.mission){const def=state.contracts?.[s.mission.id];ui.heading(__displayText(s.mission.title));ui.paragraph(__displayText((s.mission.objective||def?.desc||'Fulfil this contract.')+(s.mission.destination?' Destination: '+places.find(p=>p.id===s.mission.destination)?.name+'.':'')+' Reward: '+s.mission.reward+' gold.'),dialogWidth,{size:13});button('Abandon contract',()=>command({type:'abandon'}));}
+   else{for(const m of Object.values(state.contracts||{}) as any[]){const done=m.id==='daily'?s.dailyDone?.includes(Math.floor(state.time/240)):s.missionsDone?.includes(m.id);ui.style(__l10nStyle('card')).column(m.id,()=>{ui.paragraph(__displayText(m.title),dialogWidth-24,{weight:'bold',size:15});ui.label(__displayText(m.reward+' GOLD'),{size:11});ui.paragraph(__displayText(m.desc),dialogWidth-24,{size:12});button(done?(m.id==='daily'?'Done today':'Completed'):'Accept contract',()=>command({type:'mission',id:m.id}),false,done||!!m.port&&(!s.anchored||portNear(s)?.id!==m.port));},{width:dialogWidth,spacing:7});}}
   }
   if(panel==='away'){
    const p=landing(s);ui.paragraph(__displayText(p?'Anchored at '+p.name+'. '+(p.kind==='wreck'?'Choose Salvage wreck.':'This island offers '+p.jobs.length+' kinds of work ashore. Each needs a different skill: Peg for timber, Pip for treasure and ruins, Brisk for hunting, Tallow for herbs, Fuse for saltpetre.')+' Select two fit sailors, then lower the longboat. They row ashore, work and bring the haul back automatically.':'Anchor within 70 m of an island or wreck before launching.'),dialogWidth,{size:12});if(!p&&!s.away){wideButton('Sail to Mossjaw Cay',()=>{route('mossjaw');panel='';},true);}
@@ -533,26 +550,59 @@ function dialogs(){
    for(const id of Object.keys(state.goods||{})){const def=state.goods[id],amount=id==='spice'?s.cargo:s.goods?.[id]||0,price=prices?.[id];ui.heading(__displayText(def.name),{size:17});ui.label(__displayText('Aboard '+amount+' · Port stock '+(state.markets?.[p?.id]?.[id]??'—')),{size:11});ui.grid('market-'+id,()=>{button('Buy 5 '+def.name.toLowerCase()+' · '+(price?price.buy*5:'—')+' gold',()=>command({type:'trade',item:'buy',good:id}),false,!ready);button('Sell '+amount+' '+def.name.toLowerCase()+' · '+(price?price.sell*amount:'—')+' gold',()=>command({type:'trade',item:'sell',good:id}),false,!ready||amount===0);},{columns:dialogWidth<430?1:2,width:dialogWidth,gap:6});}
    button('Resupply & quick patch · 65 gold',()=>command({type:'trade',item:'supplies'}),true,!ready);
    button('Port doctor · 40 gold',()=>command({type:'service',service:'doctor'}),false,!ready);
+   const faction=p&&state.factions?.[p.id];
+   if(faction){
+    ui.heading(__displayText(faction.name),{size:17});
+    ui.label(__displayText('Regard: '+(s.factionRegard?.[p!.id]||0)),{size:12});
+    button('View faction contracts',()=>panel='missions');
+   }
    const repairCost=Math.max(10,Math.ceil((s.maxHull-s.hull)*.7+(s.fire||0)+(s.leak||0)+(s.rigDamage||0)*.5));
    button('Full repairs & damage control · '+repairCost+' gold',()=>command({type:'service',service:'repairs'}),false,!ready);
    ui.paragraph(__displayText('Spice and medicine sell well at Gallows Reach. Sailcloth makes a useful return cargo to Saltwick. Port services tend injuries, refill stores, or extinguish fires and dry the bilge.'),dialogWidth,{size:12});
   }
   if(panel==='combat'){
+   const storm=state.weather!=='Fair winds',target=state.raiders.concat(state.ships).find((t:any)=>t.id===selectedEnemy);
+   if(storm)ui.paragraph(__displayText('Squall: cannon range 110 m, grapples 40 m. The wind pushes ships under way.'),dialogWidth,{size:12});
+   if(s.boardedBy)ui.paragraph(__displayText('Boarders on your deck. Break away or reach harbour.'),dialogWidth,{size:13});
+   if(state.seaEvent){const event=state.seaEvent;ui.heading(__displayText(event.name),{size:17});ui.paragraph(__displayText(event.winner?'The fleet was cleared by '+event.winner+'.':'Defeat both ghost ships. The finishing captain takes the chest. '+Math.ceil(event.end-state.time)+' seconds left.'),dialogWidth,{size:12});}
+   const meal=Math.max(0,Math.ceil((s.mealUntil||0)-state.time));
+   if(state.featureVersion>=3){
+    ui.paragraph(__displayText(meal?'Galley stew: '+meal+'s of steadier gunnery and boarding.':'Stew costs 18 provisions and steadies gunnery and boarding for 70 seconds. Assign Tallow to the galley.'),dialogWidth,{size:12});
+    button('Serve galley stew',()=>command({type:'meal'}),false,meal>0||s.food<18||!s.crew.some((c:any)=>c.id==='tallow'&&c.task==='cook'&&!c.away&&c.injury<40));
+   }
    ui.paragraph(__displayText('Each broadside fires three balls from one side: Z for port, X for starboard, F for whichever side faces your target. Balls take a moment to fly, so a ship that turns or changes speed can dodge them. Firing along a ship’s length rakes her for extra damage. Each side reloads on its own; gunners stock the racks from the hold, and an empty rack slows the reload. When a raider runs out her guns, a red arc shows where they are laid: turn out of it. Sunk ships leave loot afloat for the first ship through.'),dialogWidth,{size:12});ui.paragraph(__displayText('Round shot breaks hulls. Chain shot slows a ship. Grape shot hurts crews and improves boarding odds. Every broadside costs 2 shot.'),dialogWidth,{size:12});
    ui.label(__displayText('Helm: '+(s.controlMode==='manual'?'manual':'charted courses')+' · Wind '+compass(bearing((state.wind||0)+Math.PI))+' '+(state.windKnots||windSpeed(state.time,state.weather!=='Fair winds'))+' kn'),{size:12,color:C.gold});
    button(s.controlMode==='manual'?'Return to charted courses':'Take the manual helm · H',()=>command({type:'helm-mode',mode:s.controlMode==='manual'?'course':'manual'}));
    if(s.controlMode==='manual'){ui.paragraph(__displayText('Hold W / Up to make way; A / Left and D / Right steer while moving. The touch controls work while held. Turn your flank toward a target before firing; the bow and stern cannot fire broadsides.'),dialogWidth,{size:12});helmControls();}
    ammoType=ui.select(__displayText('Ammunition'),ammoType,__displayOptions(['Round shot · hull damage','Chain shot · slow the rigging','Grape shot · suppress boarders']));
-   for(const target of state.raiders.concat(state.ships.filter((t:any)=>t.id!==me))){ui.column('target-'+target.id,()=>{wideButton(target.name,()=>selectedEnemy=target.id,selectedEnemy===target.id);ui.label(__displayText(Math.round(distanceTo(s,target)*METRES)+' m · hull '+Math.round(target.hull)+' / '+target.maxHull),{size:11});},{spacing:3});}
-   button('Close with selected target',()=>command({type:'pursue',target:selectedEnemy}));button('Fire at selected ship',()=>command({type:'fire',target:selectedEnemy,ammunition:['round','chain','grape'][ammoType]}),true);
+   for(const target of state.raiders.concat(state.ships.filter((t:any)=>t.id!==me)).filter((t:any)=>t.hull>0)){ui.column('target-'+target.id,()=>{wideButton(target.name,()=>selectedEnemy=target.id,selectedEnemy===target.id);ui.label(__displayText(Math.round(distanceTo(s,target)*METRES)+' m · hull '+Math.round(target.hull)+' / '+target.maxHull+(target.special==='beast'?' · '+target.ai:'')),{size:11});},{spacing:3});}
+   button('Close with selected target',()=>command({type:'pursue',target:selectedEnemy}),false,!target||target.hull<=0);
+   button('Fire at selected ship',()=>command({type:'fire',target:selectedEnemy,ammunition:['round','chain','grape'][ammoType]}),true,!target||target.hull<=0||target.dived);
+   if(target?.special==='beast')ui.paragraph(__displayText('Old Undertow circles before it charges, then dives beyond cannon reach. Turn away from the rush and fire while it surfaces.'),dialogWidth,{size:12});
    if(s.boarding){ui.paragraph(__displayText('Boarders return in '+Math.max(0,Math.ceil(s.boarding.finishAt-state.time))+' seconds. Success chance '+Math.round(s.boarding.chance*100)+'%.'),dialogWidth,{size:12});}
-   else{ui.heading(__displayText('Board a weakened raider'),{size:18});ui.paragraph(__displayText('Close within 70 m after reducing a raider below 45% hull. Keep the captain aboard and send two fit sailors. Brisk or Fuse improves the chance; grape shot helps. Boarding takes 12 seconds and can cause injuries. Success takes a 200 gold prize.'),dialogWidth,{size:12});for(const c of s.crew.filter((c:any)=>c.rank>0)){const selected=ui.checkbox(__displayText('Boarder: '+c.name),party.includes(c.id));if(selected&&!party.includes(c.id))party.push(c.id);if(!selected&&party.includes(c.id))party=party.filter(id=>id!==c.id);}ui.label(__displayText(party.length+' / 2 boarders selected'),{size:11});button('Grapples away',()=>command({type:'board',target:selectedEnemy,crewIds:party}),false,party.length!==2);}
+   else{ui.heading(__displayText('Board a weakened ship'),{size:18});ui.paragraph(__displayText('Weaken a raider or rival captain to 45% hull and close within grapple range. Keep your captain aboard and send two fit sailors. Brisk, Fuse, grape shot and galley stew improve the odds. Boarding takes 12 seconds.'),dialogWidth,{size:12});for(const c of s.crew.filter((c:any)=>c.rank>0)){const selected=ui.checkbox(__displayText('Boarder: '+c.name),party.includes(c.id));if(selected&&!party.includes(c.id))party.push(c.id);if(!selected&&party.includes(c.id))party=party.filter(id=>id!==c.id);}ui.label(__displayText(party.length+' / 2 boarders selected'),{size:11});button('Grapples away',()=>command({type:'board',target:selectedEnemy,crewIds:party}),false,party.length!==2||!target||target.special==='beast'||target.hull<=0);}
   }
   if(panel==='yard'){
    const ready=!!portNear(s)&&s.anchored;
    ui.paragraph(__displayText('Fit equipment at either port. Each fitting has three levels; later levels cost more. Ship experience still improves hull strength.'),dialogWidth,{size:12});
    if(!shipNameDraft)shipNameDraft=s.name;shipNameDraft=ui.textField(__displayText('Ship name'),shipNameDraft,{width:dialogWidth,maxChars:40});button('Rechristen this ship',()=>command({type:'rename',name:shipNameDraft}));
    ui.label(__displayText('Ship Lv '+s.level+' · '+Math.floor(s.gold)+' gold'),{color:C.gold});meter('Hull',s.hull,s.maxHull,C.green,dialogWidth);
+   if(state.hulls){
+    const active=state.hulls[s.hullType];
+    ui.heading(__displayText(active.name),{size:18});ui.paragraph(__displayText(active.note),dialogWidth,{size:12});
+    for(const id of Object.keys(state.hulls)){
+     if(id===s.hullType)continue;
+     const hull=state.hulls[id];
+     ui.paragraph(__displayText(hull.note),dialogWidth,{size:12});
+     button('Commission '+hull.name+' · '+(hull.price||150)+' gold',()=>command({type:'hull',action:'commission',hullType:id}),false,!ready);
+    }
+    if(s.prizes?.length)ui.heading(__displayText('Prize register'),{size:18});
+    for(const prize of s.prizes||[]){
+     ui.heading(__displayText(prize.name+' · '+state.hulls[prize.type].name),{size:15});
+     button(prize.inUse?'Active hull':'Take command of prize',()=>command({type:'hull',action:'take',prize:prize.id}),false,prize.inUse||prize.ready&&!ready);
+     button('Sell prize · '+prize.price+' gold',()=>command({type:'hull',action:'sell',prize:prize.id}),false,!ready||prize.inUse);
+    }
+   }
    const effects:any={hull:'+25 hull and full repair',sails:'+10% sailing speed',guns:'+4 broadside damage',hold:'+15 cargo capacity',berths:'Faster rest and injury recovery',pump:'Faster bilge repairs and less flooding damage'};
    for(const id of Object.keys(state.fittings||{})){const def=state.fittings[id],level=s.upgrades?.[id]||0;ui.heading(__displayText(def.name+' · '+level+' / '+def.max),{size:17});ui.paragraph(__displayText(effects[id]),dialogWidth,{size:12});button(level>=def.max?'Fully fitted':'Fit '+def.name.toLowerCase()+' · '+def.cost*(level+1)+' gold',()=>command({type:'upgrade',fitting:id}),false,!ready||level>=def.max);}
   }

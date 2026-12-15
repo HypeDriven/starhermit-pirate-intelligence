@@ -234,3 +234,142 @@ test('foragers fishing over a shoal land three times the catch',()=>{
   const before=f.ship.food;f.tick(20);return f.ship.food-before;};
  const there=run(true),away=run(false);assert.ok(there>away*2,'shoal '+there+' vs open water '+away);
 });
+
+test('two captains can contest one prize; the loser keeps their crew and the loot is paid once',()=>{
+ const f=voyage();f.ctx.random=.4;
+ const rival=f.world.ships.stranger;rival.x=f.ship.x+2;rival.z=f.ship.z;rival.hull=30;
+ assert.equal(f.command({type:'board',target:'stranger',crewIds:['brisk','fuse']}).ok,true);
+ assert.equal(f.world.ships.stranger.boardedBy,'captain');
+ f.tick(12);
+ assert.equal(f.ship.prizes.length,1);
+ assert.equal(f.ship.prizes[0].name,rival.name);
+ assert.equal(f.world.ships.stranger.gold,255);
+ assert.equal(f.world.ships.stranger.crew.length,6);
+ assert.equal(f.world.ships.stranger.boardedBy,'');
+ f.tick(16);assert.equal(f.ship.prizes.length,1);
+});
+
+test('a boarder can sail the captured hull home, refit, switch hulls and sell the prize after reloading',()=>{
+ const f=voyage();f.ctx.random=.4;
+ const raider=f.world.raiders.find(r=>r.id==='lantern');
+ raider.x=f.ship.x+2;raider.z=f.ship.z;raider.hull=25;
+ assert.equal(f.command({type:'board',target:raider.id,crewIds:['brisk','fuse']}).ok,true);
+ f.tick(12);
+ const prize=f.ship.prizes[0].id;
+ assert.equal(f.command({type:'hull',action:'take',prize}).ok,true);
+ assert.equal(f.ship.hullType,'runner');
+ assert.equal(f.command({type:'sail',destination:'saltwick'}).ok,true);
+ f.tick(25);assert.equal(f.ship.prizes[0].ready,true);
+ assert.equal(f.command({type:'upgrade',fitting:'sails'}).ok,true);
+ const loaded=voyage(f.snapshot());assert.equal(loaded.ship.upgrades.sails,1);
+ assert.equal(loaded.command({type:'hull',action:'sell',prize}).ok,false);
+ assert.equal(loaded.command({type:'hull',action:'commission',hullType:'brig'}).ok,true);
+ const gold=loaded.ship.gold;
+ assert.equal(loaded.command({type:'hull',action:'sell',prize}).ok,true);
+ assert.ok(loaded.ship.gold>gold);
+ assert.equal(loaded.command({type:'hull',action:'sell',prize}).ok,false);
+});
+
+test('commissioned hulls change hull, hold and gun posts without consuming fixtures',()=>{
+ const f=voyage();f.port();f.ship.gold=1500;f.ship.hull=30;
+ assert.equal(f.command({type:'order',crewId:'peg',task:'guns',issuer:'morrow',override:true}).ok,true);
+ assert.equal(f.command({type:'hull',action:'commission',hullType:'runner'}).ok,true);
+ assert.equal(f.ship.maxHull,80);assert.equal(f.scope.holdSize(f.ship),40);
+ assert.equal(f.ship.crew.filter(c=>c.task==='guns').length,1);
+ f.ship.cargo=39;assert.equal(f.command({type:'trade',item:'buy'}).ok,false);
+ assert.equal(f.command({type:'hull',action:'commission',hullType:'gunship'}).ok,true);
+ assert.equal(f.ship.maxHull,135);assert.equal(f.scope.holdSize(f.ship),65);
+ assert.equal(f.scope.capacity(f.ship,'guns'),3);
+});
+
+test('authored voyage delivers, defeats a private ambusher and requires a fresh wreck salvage',()=>{
+ const f=voyage();f.port('gallows');
+ assert.equal(f.command({type:'mission',id:'condemned'}).ok,true);
+ assert.equal(f.ship.mission.stage,1);assert.equal(f.ship.cargo,0);
+ const ambush=f.world.raiders.find(r=>r.id===f.ship.mission.ambusher);
+ assert.ok(ambush);
+ const peer=f.command({type:'sync'},'stranger').broadcast.find(b=>b.to[0]==='stranger').data;
+ assert.ok(peer.raiders.every(r=>r.id!==ambush.id));
+ f.scope.sunk(f.world,f.ship,ambush,.4);
+ assert.equal(f.ship.mission.stage,2);
+ const wreck=f.scope.PLACES.find(p=>p.id==='wreck');f.ship.x=wreck.x;f.ship.z=wreck.z;
+ assert.equal(f.command({type:'away',job:'salvage',crewIds:['peg','pip']}).ok,true);
+ f.tick(23);
+ assert.ok(f.ship.missionsDone.includes('condemned'));
+ assert.equal(f.command({type:'mission',id:'condemned'}).ok,false);
+});
+
+test('the shared Drowned Fleet starts on schedule and awards its chest once to the finishing captain',()=>{
+ const f=voyage();
+ f.world.time=89;f.tick(2);const event=f.world.seaEvent;
+ assert.equal(event.name,'The Drowned Fleet');assert.equal(event.winner,'');
+ const ghosts=f.world.raiders.filter(r=>r.special==='ghost'),rival=f.world.ships.stranger;
+ const gold=rival.gold;
+ ghosts[0].hull=0;f.scope.sunk(f.world,f.ship,ghosts[0],.4);assert.equal(event.winner,'');
+ ghosts[1].hull=0;f.scope.sunk(f.world,rival,ghosts[1],.4);
+ assert.equal(event.winner,rival.name);assert.equal(rival.gold-gold,420);
+ f.world.time=240;f.tick();assert.equal(f.world.seaEvent,null);
+});
+
+test('Old Undertow charges and dives, grants an ivory trophy and cannot be boarded',()=>{
+ const f=voyage();f.world.time=260;f.tick();
+ const beast=f.world.raiders.find(r=>r.special==='beast');assert.ok(beast);
+ f.ship.x=beast.x;f.ship.z=beast.z;f.ship.anchored=false;
+ f.scope.beastTick(f.world,beast,0);f.world.time=272;f.scope.beastTick(f.world,beast,0);
+ assert.equal(beast.ai,'charging');assert.equal(f.ship.hull,78);
+ f.world.time=280;f.scope.beastTick(f.world,beast,0);
+ assert.equal(beast.dived,true);assert.match(f.command({type:'fire',target:beast.id}).error,/surface/);
+ assert.match(f.command({type:'board',target:beast.id,crewIds:['brisk','fuse']}).error,/sea beast/);
+ beast.hull=0;f.scope.sunk(f.world,f.ship,beast,.4);
+ assert.deepEqual([...f.ship.trophies],['Old Undertow’s ivory tooth']);
+ assert.deepEqual([...voyage(f.snapshot()).ship.trophies],[...f.ship.trophies]);
+});
+
+test('factions offer different goods at their home ports and keep separate regard',()=>{
+ const f=voyage();f.port('saltwick');f.ship.goods.cloth=10;f.ship.goods.medicine=5;
+ assert.equal(f.command({type:'mission',id:'faction-gallows'}).ok,false);
+ assert.equal(f.command({type:'mission',id:'faction-saltwick'}).ok,true);
+ assert.equal(f.ship.factionRegard.saltwick,20);
+ assert.equal(f.ship.goods.cloth,0);
+ assert.equal(f.ship.factionRegard.gallows,undefined);
+ f.port('gallows');
+ assert.equal(f.command({type:'mission',id:'faction-gallows'}).ok,true);
+ assert.equal(f.ship.factionRegard.gallows,20);assert.equal(f.ship.goods.medicine,0);
+});
+
+test('the stew consumes galley provisions, helps a boarding party and expires',()=>{
+ const f=voyage();const food=f.ship.food,raider=f.world.raiders[0];
+ raider.x=f.ship.x+3;raider.z=f.ship.z;raider.hull=30;
+ assert.equal(f.command({type:'meal'}).ok,true);
+ assert.equal(f.ship.food,food-18);assert.equal(f.command({type:'meal'}).ok,false);
+ assert.equal(f.command({type:'board',target:raider.id,crewIds:['brisk','fuse']}).ok,true);
+ assert.ok(Math.abs(f.ship.boarding.chance-.87)<.01);
+ f.tick(71);assert.ok(f.world.time>f.ship.mealUntil);
+ f.ship.food=10;assert.equal(f.command({type:'meal'}).ok,false);
+});
+
+test('listed seas recover their economy and player wrecks without advancing absent crews',()=>{
+ const f=voyage();f.ctx.room={metadata:{oceanKeepsTime:true}};f.tick();
+ const rival=f.world.ships.stranger;
+ f.scope.sunk(f.world,f.ship,rival,.4);
+ f.world.markets.saltwick.spice=10;
+ const before=f.world.time,food=f.ship.food,id=f.world.wrecks[0].id;
+ f.ctx.now+=300001;f.ctx.pausedMs=300000;
+ f.ctx.sessionState=f.game.createSession(JSON.parse(JSON.stringify(f.ctx))).sessionState;
+ assert.equal(f.world.time,before);assert.equal(f.ship.food,food);
+ assert.equal(f.world.markets.saltwick.spice,35);assert.equal(f.world.wrecks[0].id,id);
+ f.ctx.sessionState=f.game.createSession(JSON.parse(JSON.stringify(f.ctx))).sessionState;
+ assert.equal(f.world.markets.saltwick.spice,35);
+ const wreck=f.world.wrecks[0];f.ship.x=wreck.x;f.ship.z=wreck.z;f.ship.anchored=true;
+ assert.equal(f.command({type:'wreck',id}).ok,true);assert.equal(f.command({type:'wreck',id}).ok,false);
+});
+
+test('a squall cancels distant grapples, limits cannon range and moves an unanchored hull',()=>{
+ const f=voyage();f.world.time=359;const raider=f.world.raiders[0];
+ raider.x=f.ship.x+6;raider.z=f.ship.z;raider.hull=30;
+ assert.equal(f.command({type:'board',target:raider.id,crewIds:['brisk','fuse']}).ok,true);
+ f.tick();assert.equal(f.ship.boarding,null);assert.ok(f.ship.crew.every(c=>!c.away));
+ f.world.raiders[0].x=f.ship.x+13;f.world.raiders[0].z=f.ship.z;
+ assert.match(f.command({type:'fire',target:raider.id}).error,/110 m/);
+ f.ship.anchored=false;const x=f.ship.x;f.tick();assert.ok(f.ship.x>x);
+});
