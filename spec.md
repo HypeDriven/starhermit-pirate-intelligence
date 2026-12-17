@@ -4,7 +4,7 @@ A pirate captain simulation with six named crew, persistent shared seas, direct 
 
 ## Voyages and ship combat
 
-StarHermit 1.62.0 runs the native and browser entries. Auto uses the engine's graphics recommendations and timing, and Custom exposes individual render settings. The browser also benefits from the engine's threaded voice worker.
+StarHermit 1.71.0 runs the native and browser entries. Auto uses the engine's graphics recommendations and timing, and Custom exposes individual render settings. The browser also benefits from the engine's threaded voice worker.
 
 Captains can take a weakened raider or peer ship with two healthy sailors, defend a boarded ship by breaking range or reaching harbour, and sail a prize back to port for fitting or sale. A brig, runner and gunship trade off hull strength, hold, speed, handling and gun stations. Tallow's stew uses provisions for a short boarding and gunnery bonus. Squalls reduce gun and grapple range and push ships under way.
 

@@ -134,7 +134,7 @@
     "description.md": {"sha256": "97d3151c0cd0e6f9c230e3de8784fd8ee3e866c06e3efb3c6a9675b430fd09ed", "size": 867},
     "favicon.png": {"sha256": "8ec83067dd83a7a2b6f8563947d277219a52ab08e3223ee88d04d40115e28add", "size": 84415},
     "favicon.png.ktx2": {"sha256": "43aadca3660b8612eb5186649c834c38f73da909c29678c52be9df8fb2c5df58", "size": 87776},
-    "index.html": {"sha256": "61dced1b48863ff2a997e724e55c0b24ae3288e292ef19f7a9cb9a20332e5333", "size": 1797},
+    "index.html": {"sha256": "b62d828d5cdd4b93800fcde77acdbc63d2445894ddea171b6a4a8555f72d5ff3", "size": 1797},
     "licenses/CMUDICT.txt": {"sha256": "bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a", "size": 1754},
     "licenses/Chimera-MIT.txt": {"sha256": "0b8d6e0649e7b2068a8300cafb9ebded80d9a0fe99e699b96538ba0a8c5236b1", "size": 1070},
     "licenses/Ultra-Water-MIT.txt": {"sha256": "d5a8b50baec35c7e5efc430d7a03cd3fe160c4840326d153d308050f545c282e", "size": 1255},
@@ -211,7 +211,7 @@
     "src/sound.ts": {"sha256": "a7fcdfd4806c6328d5603a7cfb60be672518b2170da8ad71f51795304a954060", "size": 3609},
     "src/visuals.ts": {"sha256": "b088a5a7a800e50b8603c641648c2b2212bf73df1920ed2de0f599a0ed1c660b", "size": 36135},
     "starhermit-remote.json": {"sha256": "257e2012233aad71a673f1e83ce0c542e770c65b48a8caee0d89325bd742e5c9", "size": 169},
-    "starhermit.txt": {"sha256": "880886b182d294ceabcb9bbed645d78b275cfdf5ef54e89938f311b7371ae343", "size": 1719},
+    "starhermit.txt": {"sha256": "8ab3e51777299c80f838378f6ff12710f2f6ce639f2b6419abbfc9782d88ecbe", "size": 1719},
     "todo.md": {"sha256": "28d805f1ac14f0af315c9eecf9b0167a988748a406a9ae05e62e96b00b96f167", "size": 2195}
   },
   "excluded": ["DESIGN.md", "README.md", "assets/localization/common.json", "assets/strings.json", "companion/", "package.json", "publication.json", "scripts/", "spec.md", "tests/", "tools/", "tsconfig.json"],
